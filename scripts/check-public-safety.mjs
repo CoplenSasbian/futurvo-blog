@@ -41,11 +41,28 @@ for (const required of ['.env', '.dev.vars', '.wrangler/', 'worker/wrangler.prod
   if (!ignoreLines.includes(required)) fail('.gitignore', `缺少忽略规则 ${required}`);
 }
 
-// 3. README 与 Worker 模板里不能出现真实站点域名（从 CNAME 动态读取）
+// 3. 站点域名：模板仓库（存在 .template-repo 标记）必须保持 example.com 占位符；
+//    README 不能泄露真实站点域名；站点配置必须与 CNAME 一致。
+const PLACEHOLDER_DOMAIN = 'blog.example.com';
+const isTemplate = exists('.template-repo');
 const siteDomain = exists('site/public/CNAME') ? read('site/public/CNAME').trim().toLowerCase() : '';
 const readme = exists('README.md') ? read('README.md') : '';
-if (siteDomain && readme.toLowerCase().includes(siteDomain)) {
+if (!siteDomain) fail('site/public/CNAME', '缺少站点域名');
+if (isTemplate && siteDomain !== PLACEHOLDER_DOMAIN) {
+  fail('site/public/CNAME', `模板仓库的站点域名必须保持占位符 ${PLACEHOLDER_DOMAIN}`);
+}
+if (siteDomain && siteDomain !== PLACEHOLDER_DOMAIN && readme.toLowerCase().includes(siteDomain)) {
   fail('README.md', 'README 不能包含真实站点域名，请使用 example.com 占位符');
+}
+const expectedSiteUrl = `https://${siteDomain}`;
+for (const [file, snippet] of [
+  ['site/public/robots.txt', `Sitemap: ${expectedSiteUrl}/sitemap.xml`],
+  ['site/src/config.ts', `url: '${expectedSiteUrl}'`],
+  ['site/astro.config.mjs', `const SITE_URL = '${expectedSiteUrl}'`],
+]) {
+  if (!exists(file) || !read(file).includes(snippet)) {
+    fail(file, `站点配置必须与 site/public/CNAME 一致（期望包含 ${snippet}）`);
+  }
 }
 
 // 4. worker/wrangler.jsonc 必须保持占位符
@@ -54,7 +71,7 @@ if (!exists(wranglerPath)) {
   fail(wranglerPath, '缺少 Worker 配置模板');
 } else {
   const wrangler = read(wranglerPath);
-  if (siteDomain && wrangler.toLowerCase().includes(siteDomain)) {
+  if (siteDomain && siteDomain !== PLACEHOLDER_DOMAIN && wrangler.toLowerCase().includes(siteDomain)) {
     fail(wranglerPath, '模板里不能包含真实站点域名');
   }
   const databaseIds = [...wrangler.matchAll(/"database_id"\s*:\s*"([^"]*)"/g)].map((m) => m[1]);

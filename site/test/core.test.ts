@@ -213,7 +213,7 @@ describe('manifest', () => {
       {
         title: '蜉蝣',
         description: 'Futurvo 的技术与项目记录',
-        url: 'https://blog.futurvo.cc',
+        url: 'https://blog.example.com',
         apiBase: '',
         hotLimit: 5,
       },
@@ -224,7 +224,7 @@ describe('manifest', () => {
       site: {
         title: '蜉蝣',
         description: 'Futurvo 的技术与项目记录',
-        url: 'https://blog.futurvo.cc',
+        url: 'https://blog.example.com',
         apiBase: '',
         hotLimit: 5,
       },

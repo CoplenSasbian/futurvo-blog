@@ -166,6 +166,18 @@ curl -I https://blog.example.com/
 
 浏览器打开首页，热点排行和阅读量能显示即说明前端同源请求正常；点一次站外链接并确认，`GET /api/v1/link-clicks` 的 `external` 计数应增加。
 
+## Fork 与同步上游更新
+
+- 本模板仓库的 Actions 默认关闭。Fork 后 GitHub 默认也不会在 fork 中运行 workflow：进入 fork 仓库的 **Actions** 页面启用工作流，之后 push 文章或代码会自动触发 CI 与 Deploy Pages。
+- fork 是独立副本，模板仓库之后的更新**不会自动同步**到 fork。需要在 fork 的仓库主页点击 **Sync fork → Update branch**，或执行：
+
+```bash
+gh repo sync <your-github-username>/futurvo-blog --source <template-owner>/futurvo-blog
+```
+
+- 如果 fork 里已经写了自己的文章，或改过站点配置（`site/public/CNAME`、`site/src/config.ts`、`site/astro.config.mjs`、`site/public/robots.txt`），同步时这些文件可能冲突：保留自己的域名配置，合并模板的其他改动即可。
+- 本地同步：`git remote add upstream <模板仓库地址>` 后执行 `git fetch upstream && git merge upstream/main`。
+
 ## 配置项一览
 
 ### Worker 绑定与变量（`worker/wrangler.jsonc`）

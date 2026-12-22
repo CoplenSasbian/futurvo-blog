@@ -55,7 +55,7 @@ tags: ["工具", "工具", "公告"]
 正文段落。
 
 - [外部链接](https://example.com/out)
-- [站内绝对链接](https://blog.futurvo.cc/archive.html)
+- [站内绝对链接](https://blog.example.com/archive.html)
 - [映射链接](/go/example-link)
 - [邮件](mailto:hello@example.com)
 
@@ -239,8 +239,8 @@ describe('static build output', () => {
       expect(outputExists(fixture, file), file).toBe(true);
     }
     expect(outputExists(fixture, 'page/draft-secret.html')).toBe(false);
-    expect(readOutput(fixture, 'CNAME').trim()).toBe('blog.futurvo.cc');
-    expect(readOutput(fixture, 'robots.txt')).toContain('Sitemap: https://blog.futurvo.cc/sitemap.xml');
+    expect(readOutput(fixture, 'CNAME').trim()).toBe('blog.example.com');
+    expect(readOutput(fixture, 'robots.txt')).toContain('Sitemap: https://blog.example.com/sitemap.xml');
   });
 
   it('writes manifest with published posts sorted by latest rules', () => {
@@ -248,7 +248,7 @@ describe('static build output', () => {
     expect(manifest.site).toEqual({
       title: '蜉蝣',
       description: 'Futurvo 的技术与项目记录',
-      url: 'https://blog.futurvo.cc',
+      url: 'https://blog.example.com',
       apiBase: '',
       hotLimit: 5,
     });
@@ -300,8 +300,8 @@ describe('static build output', () => {
     const html = readOutput(fixture, 'page/hello-world.html');
     expect(html).toContain('<title>Hello World | 蜉蝣</title>');
     expect(html).toContain('<meta name="description" content="示例摘要"');
-    expect(html).toContain('<link rel="canonical" href="https://blog.futurvo.cc/page/hello-world.html"');
-    expect(html).toContain('<meta property="og:url" content="https://blog.futurvo.cc/page/hello-world.html"');
+    expect(html).toContain('<link rel="canonical" href="https://blog.example.com/page/hello-world.html"');
+    expect(html).toContain('<meta property="og:url" content="https://blog.example.com/page/hello-world.html"');
     expect(html).toContain('data-view-count="hello-world">—</span>');
     expect(html).toContain('application/ld+json');
 
@@ -311,7 +311,7 @@ describe('static build output', () => {
     expect(html).toMatch(
       /<a[^>]*href="\/go\/example-link"[^>]*rel="noopener noreferrer"[^>]*data-mapping-link="true"|<a[^>]*data-mapping-link="true"[^>]*href="\/go\/example-link"/,
     );
-    const internalLink = /<a[^>]*href="https:\/\/blog\.futurvo\.cc\/archive\.html"[^>]*>/.exec(html)?.[0] ?? '';
+    const internalLink = /<a[^>]*href="https:\/\/blog\.example\.com\/archive\.html"[^>]*>/.exec(html)?.[0] ?? '';
     expect(internalLink).not.toBe('');
     expect(internalLink).not.toContain('data-external-link');
     const mailLink = /<a[^>]*href="mailto:hello@example\.com"[^>]*>/.exec(html)?.[0] ?? '';
@@ -346,12 +346,12 @@ describe('static build output', () => {
 
     const rss = readOutput(fixture, 'rss.xml');
     expect(rss).toContain('<language>zh-cn</language>');
-    expect(rss).toContain('https://blog.futurvo.cc/page/hello-world.html');
+    expect(rss).toContain('https://blog.example.com/page/hello-world.html');
     expect(rss).not.toContain('draft-secret');
 
     const sitemap = readOutput(fixture, 'sitemap.xml');
     for (const pathname of ['/', '/archive.html', '/tags.html', '/page/hello-world.html']) {
-      expect(sitemap).toContain(`https://blog.futurvo.cc${pathname === '/' ? '/' : pathname}`);
+      expect(sitemap).toContain(`https://blog.example.com${pathname === '/' ? '/' : pathname}`);
     }
     expect(sitemap).not.toContain('draft-secret');
 

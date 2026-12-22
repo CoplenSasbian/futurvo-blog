@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const siteRoot = path.dirname(fileURLToPath(import.meta.url));
-const SITE_URL = 'https://blog.futurvo.cc';
+const SITE_URL = 'https://blog.example.com';
 const SITE_HOST = new URL(SITE_URL).hostname.toLowerCase();
 const KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
