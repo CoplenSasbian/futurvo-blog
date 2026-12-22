@@ -176,8 +176,8 @@ summary: "图片缺失"
 }
 
 function clearAstroCaches(): void {
-  fs.rmSync(path.join(siteDir, '.astro'), { recursive: true, force: true });
-  fs.rmSync(path.join(siteDir, 'node_modules/.astro'), { recursive: true, force: true });
+  // 测试构建使用各自 fixture 内的独立缓存目录（BLOG_CACHE_DIR），
+  // 不再清理共享的 site/.astro，避免影响同时运行中的 Astro dev 服务器。
 }
 
 function runAstroBuild(
@@ -195,6 +195,7 @@ function runAstroBuild(
       BLOG_CONTENT_DIR: fixture.postsDir,
       BLOG_CONTENT_IMAGES_DIR: fixture.imagesDir,
       BLOG_OUT_DIR: fixture.outDir,
+      BLOG_CACHE_DIR: path.join(fixture.root, '.astro-cache'),
       SITE_INFO_JSON: JSON.stringify(testSiteInfo),
       ...extraEnv,
     },

@@ -160,6 +160,7 @@ function contentImagesIntegration() {
 export default defineConfig({
   output: 'static',
   outDir,
+  cacheDir: process.env.BLOG_CACHE_DIR ? path.resolve(process.env.BLOG_CACHE_DIR) : undefined,
   vite: {
     server: {
       proxy: {
