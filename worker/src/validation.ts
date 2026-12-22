@@ -61,6 +61,46 @@ export function parseSlugsParam(params: URLSearchParams): SlugsParamResult {
   return { ok: true, slugs: [...seen] };
 }
 
+export type TagLimitResult =
+  | { ok: true; value: number }
+  | { ok: false; code: 'INVALID_QUERY' };
+
+function parseLimitParam(params: URLSearchParams, name: string): TagLimitResult {
+  const raw = params.get(name);
+  if (raw === null) return { ok: true, value: 8 };
+  if (!/^\d+$/.test(raw)) return { ok: false, code: 'INVALID_QUERY' };
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 20) {
+    return { ok: false, code: 'INVALID_QUERY' };
+  }
+  return { ok: true, value };
+}
+
+export function parseTagLimitParam(params: URLSearchParams): TagLimitResult {
+  return parseLimitParam(params, 'limit');
+}
+
+export function parseTagsParam(params: URLSearchParams): TagLimitResult {
+  return parseLimitParam(params, 'tags');
+}
+
+export type TagsInputResult =
+  | { ok: true; tags: string[] }
+  | { ok: false; code: 'INVALID_TAGS' };
+
+export function parseTagsInput(value: unknown): TagsInputResult {
+  if (value === undefined || value === null) return { ok: true, tags: [] };
+  if (!Array.isArray(value) || value.length > 8) return { ok: false, code: 'INVALID_TAGS' };
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string') return { ok: false, code: 'INVALID_TAGS' };
+    const tag = item.trim();
+    if (tag.length < 1 || tag.length > 30) return { ok: false, code: 'INVALID_TAGS' };
+    seen.add(tag);
+  }
+  return { ok: true, tags: [...seen] };
+}
+
 export type NormalizedUrlResult =
   | { ok: true; url: string }
   | { ok: false };

@@ -7,6 +7,9 @@ import {
   parseAllowedOrigins,
   parseHotParam,
   parseSlugsParam,
+  parseTagLimitParam,
+  parseTagsParam,
+  parseTagsInput,
   validateLinkConfig,
 } from './validation';
 
@@ -37,6 +40,7 @@ const linksConfig = linksValidation.ok ? linksValidation.config : null;
 type ApiErrorCode =
   | 'INVALID_SLUG'
   | 'INVALID_URL'
+  | 'INVALID_TAGS'
   | 'INVALID_QUERY'
   | 'INVALID_JSON'
   | 'PAYLOAD_TOO_LARGE'
@@ -49,6 +53,7 @@ type ApiErrorCode =
 const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_SLUG: 'slug 格式不合法',
   INVALID_URL: 'url 格式不合法',
+  INVALID_TAGS: 'tags 格式不合法',
   INVALID_QUERY: '查询参数不合法',
   INVALID_JSON: '请求体不是合法 JSON',
   PAYLOAD_TOO_LARGE: '请求体过大',
@@ -214,22 +219,52 @@ async function readHotViews(
     .filter((row) => Number.isInteger(row.views) && row.views > 0);
 }
 
+async function readHotTags(
+  db: D1Database,
+  limit: number,
+): Promise<Array<{ name: string; views: number }>> {
+  const result = await db
+    .prepare(
+      'SELECT tag, views FROM tag_views WHERE views > 0 ORDER BY views DESC, tag ASC LIMIT ?',
+    )
+    .bind(limit)
+    .all<{ tag: string; views: number }>();
+  return (result.results ?? [])
+    .map((row) => ({ name: row.tag, views: Number(row.views) }))
+    .filter((row) => Number.isInteger(row.views) && row.views > 0);
+}
+
 async function incrementView(
   db: D1Database,
   slug: string,
+  tags: string[],
   updatedAt: string,
 ): Promise<number> {
-  const row = await db
-    .prepare(
-      `INSERT INTO views (slug, views, updated_at)
-       VALUES (?1, 1, ?2)
-       ON CONFLICT(slug) DO UPDATE SET
-         views = views + 1,
-         updated_at = excluded.updated_at
-       RETURNING views`,
-    )
-    .bind(slug, updatedAt)
-    .first<{ views: number }>();
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `INSERT INTO views (slug, views, updated_at)
+         VALUES (?1, 1, ?2)
+         ON CONFLICT(slug) DO UPDATE SET
+           views = views + 1,
+           updated_at = excluded.updated_at
+         RETURNING views`,
+      )
+      .bind(slug, updatedAt),
+    ...tags.map((tag) =>
+      db
+        .prepare(
+          `INSERT INTO tag_views (tag, views, updated_at)
+           VALUES (?1, 1, ?2)
+           ON CONFLICT(tag) DO UPDATE SET
+             views = views + 1,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(tag, updatedAt),
+    ),
+  ];
+  const results = await db.batch(statements);
+  const row = (results[0]?.results?.[0] ?? null) as { views: number } | null;
   if (!row) throw new Error('view increment returned no row');
   return Number(row.views);
 }
@@ -311,15 +346,34 @@ async function handleOverview(
   if (!slugsResult.ok) return apiError(slugsResult.code, 400, origin, originAllowed);
   const hotResult = parseHotParam(url.searchParams);
   if (!hotResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+  const tagsResult = parseTagsParam(url.searchParams);
+  if (!tagsResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
 
   const views = await readViewsForSlugs(env.DB, slugsResult.slugs);
   const hot = await readHotViews(env.DB, hotResult.value);
+  const tags = await readHotTags(env.DB, tagsResult.value);
   return apiJson(
-    { views, hot, generatedAt: new Date().toISOString() },
+    { views, hot, tags, generatedAt: new Date().toISOString() },
     200,
     origin,
     originAllowed,
   );
+}
+
+async function handleTags(
+  request: Request,
+  url: URL,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return methodNotAllowed('GET, OPTIONS', origin, originAllowed);
+  }
+  const limitResult = parseTagLimitParam(url.searchParams);
+  if (!limitResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+  const tags = await readHotTags(env.DB, limitResult.value);
+  return apiJson({ tags, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
 }
 
 async function handleViews(
@@ -334,6 +388,8 @@ async function handleViews(
   }
   const hotResult = parseHotParam(url.searchParams);
   if (!hotResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+  const tagsResultLimit = parseTagsParam(url.searchParams);
+  if (!tagsResultLimit.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
 
   const body = await readJsonObjectBody(request);
   if (!body.ok) {
@@ -346,11 +402,19 @@ async function handleViews(
   if (!isValidSlug(slug)) {
     return apiError('INVALID_SLUG', 400, origin, originAllowed);
   }
+  const tagsResult = parseTagsInput(body.value?.tags);
+  if (!tagsResult.ok) return apiError('INVALID_TAGS', 400, origin, originAllowed);
 
   const now = new Date().toISOString();
-  const views = await incrementView(env.DB, slug, now);
+  const views = await incrementView(env.DB, slug, tagsResult.tags, now);
   const hot = await readHotViews(env.DB, hotResult.value);
-  return apiJson({ slug, views, hot, generatedAt: now }, 200, origin, originAllowed);
+  const hotTags = await readHotTags(env.DB, tagsResultLimit.value);
+  return apiJson(
+    { slug, views, hot, tags: hotTags, generatedAt: now },
+    200,
+    origin,
+    originAllowed,
+  );
 }
 
 async function handleLinkClicks(
@@ -410,6 +474,8 @@ async function handleApi(
       return handleHealth(request, env, origin, originAllowed);
     case '/api/v1/overview':
       return handleOverview(request, url, env, origin, originAllowed);
+    case '/api/v1/tags':
+      return handleTags(request, url, env, origin, originAllowed);
     case '/api/v1/views':
       return handleViews(request, url, env, origin, originAllowed);
     case '/api/v1/link-clicks':

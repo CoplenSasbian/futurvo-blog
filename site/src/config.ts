@@ -15,4 +15,5 @@ export const siteConfig = {
   latestLimit: positiveInt(import.meta.env.PUBLIC_PAGE_SIZE, 10),
   archivePageSize: positiveInt(import.meta.env.PUBLIC_ARCHIVE_PAGE_SIZE, 10),
   hotLimit: 5,
+  tagLimit: 8,
 } as const;

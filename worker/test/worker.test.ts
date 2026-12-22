@@ -15,7 +15,7 @@ let db: D1Database;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
-  const files = ['0001_views.sql', '0002_link_clicks.sql'];
+  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql'];
   for (const file of files) {
     const sql = await readFile(path.join(migrationsDir, file), 'utf8');
     await db.prepare(sql.trim()).run();
@@ -77,6 +77,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.prepare('DELETE FROM views').run();
   await db.prepare('DELETE FROM link_clicks').run();
+  await db.prepare('DELETE FROM tag_views').run();
 });
 
 describe('health', () => {
@@ -249,6 +250,103 @@ describe('POST /api/v1/views', () => {
     });
     expect(badHot.status).toBe(400);
     expect((await jsonBody(badHot)).error.code).toBe('INVALID_QUERY');
+  });
+});
+
+describe('tag views /api/v1/tags', () => {
+  const postWithTags = (slug: string, tags?: unknown) =>
+    request('/api/v1/views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tags === undefined ? { slug } : { slug, tags }),
+    });
+
+  it('aggregates tag views from post views, sorts, and respects limit', async () => {
+    await postWithTags('post-a', ['TypeScript', 'D1']);
+    await postWithTags('post-a', ['TypeScript', 'D1']);
+    await postWithTags('post-b', ['D1', 'Astro']);
+
+    const res = await request('/api/v1/tags');
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.tags).toEqual([
+      { name: 'D1', views: 3 },
+      { name: 'TypeScript', views: 2 },
+      { name: 'Astro', views: 1 },
+    ]);
+
+    const limited = await jsonBody(await request('/api/v1/tags?limit=1'));
+    expect(limited.tags).toEqual([{ name: 'D1', views: 3 }]);
+
+    const empty = await jsonBody(await request('/api/v1/tags'));
+    expect(Array.isArray(empty.tags)).toBe(true);
+  });
+
+  it('trims and dedupes tags per view; older clients without tags still work', async () => {
+    const noTags = await postWithTags('legacy');
+    expect(noTags.status).toBe(200);
+    expect((await jsonBody(await request('/api/v1/tags'))).tags).toEqual([]);
+
+    await postWithTags('post-a', [' TypeScript ', 'TypeScript', '  D1 ']);
+    const body = await jsonBody(await request('/api/v1/tags'));
+    expect(body.tags).toEqual([
+      { name: 'D1', views: 1 },
+      { name: 'TypeScript', views: 1 },
+    ]);
+  });
+
+  it('rejects invalid tags payload and invalid limit', async () => {
+    for (const bad of ['not-array', [1], [''], ['x'.repeat(31)], Array(9).fill('tag')]) {
+      const res = await postWithTags('post-a', bad);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_TAGS');
+    }
+    expect((await jsonBody(await request('/api/v1/tags'))).tags).toEqual([]);
+
+    for (const limit of ['0', '21', 'abc', '', '1.5', '-1']) {
+      const res = await request(`/api/v1/tags?limit=${encodeURIComponent(limit)}`);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_QUERY');
+    }
+
+    const wrongMethod = await request('/api/v1/tags', { method: 'POST' });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('GET, OPTIONS');
+  });
+
+  it('keeps tag counts consistent under concurrency', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => postWithTags('concurrent-tag', ['并发', 'D1'])),
+    );
+    expect(results.every((res) => res.status === 200)).toBe(true);
+    const body = await jsonBody(await request('/api/v1/tags?limit=10'));
+    expect(body.tags).toEqual([
+      { name: 'D1', views: 12 },
+      { name: '并发', views: 12 },
+    ]);
+  });
+
+  it('returns tags in views and overview responses with the tags limit param', async () => {
+    const posted = await jsonBody(await postWithTags('post-a', ['TypeScript', 'D1']));
+    expect(posted.tags).toEqual([
+      { name: 'D1', views: 1 },
+      { name: 'TypeScript', views: 1 },
+    ]);
+
+    const overview = await jsonBody(await request('/api/v1/overview?slugs=post-a&hot=5&tags=1'));
+    expect(overview.tags).toEqual([{ name: 'D1', views: 1 }]);
+
+    const badOverview = await request('/api/v1/overview?tags=0');
+    expect(badOverview.status).toBe(400);
+    expect((await jsonBody(badOverview)).error.code).toBe('INVALID_QUERY');
+
+    const badViews = await request('/api/v1/views?tags=21', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: 'post-a' }),
+    });
+    expect(badViews.status).toBe(400);
+    expect((await jsonBody(badViews)).error.code).toBe('INVALID_QUERY');
   });
 });
 

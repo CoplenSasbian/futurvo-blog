@@ -1,10 +1,12 @@
 export {};
 
 type HotItem = { slug: string; views: number };
+type TagItem = { name: string; views: number };
 
 interface OverviewData {
   views: Record<string, number>;
   hot: HotItem[];
+  tags: TagItem[] | null;
 }
 
 interface ManifestPost {
@@ -26,6 +28,8 @@ declare global {
 }
 
 const REQUEST_TIMEOUT_MS = 6000;
+const API_CACHE_TTL_MS = 60_000;
+const API_CACHE_PREFIX = 'futurvo-blog:api-cache:v1:';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -62,15 +66,31 @@ function parseOverview(payload: unknown): OverviewData | null {
   const views = parseViewsObject(payload.views);
   const hot = parseHotArray(payload.hot);
   if (!views || !hot) return null;
-  return { views, hot };
+  const tags = payload.tags === undefined ? null : parseTagArray(payload.tags);
+  if (payload.tags !== undefined && !tags) return null;
+  return { views, hot, tags };
 }
 
-function parsePostedViews(payload: unknown): { views: number; hot: HotItem[] } | null {
+function parseTagArray(value: unknown): TagItem[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: TagItem[] = [];
+  for (const item of value) {
+    if (!isPlainObject(item)) return null;
+    if (typeof item.name !== 'string' || item.name.length === 0) return null;
+    if (!isNonNegativeInteger(item.views)) return null;
+    result.push({ name: item.name, views: item.views });
+  }
+  return result;
+}
+
+function parsePostedViews(payload: unknown): { views: number; hot: HotItem[]; tags: TagItem[] | null } | null {
   if (!isPlainObject(payload)) return null;
   if (!isNonNegativeInteger(payload.views)) return null;
   const hot = parseHotArray(payload.hot);
   if (!hot) return null;
-  return { views: payload.views, hot };
+  const tags = payload.tags === undefined ? null : parseTagArray(payload.tags);
+  if (payload.tags !== undefined && !tags) return null;
+  return { views: payload.views, hot, tags };
 }
 
 function parseManifest(payload: unknown): Map<string, ManifestPost> | null {
@@ -109,6 +129,7 @@ function main(): void {
   const body = document.body;
   const apiBase = (body.dataset.apiBase ?? '').replace(/\/+$/, '');
   const hotLimit = parsePositiveInt(body.dataset.hotLimit, 5);
+  const tagLimit = parsePositiveInt(body.dataset.tagLimit, 8);
   const latestLimit = parsePositiveInt(body.dataset.latestLimit, 10);
   const archivePageSize = parsePositiveInt(body.dataset.archivePageSize, 10);
   const page = body.dataset.page ?? '';
@@ -124,10 +145,82 @@ function main(): void {
     }
   }
 
+  // 客户端本地缓存：GET 动态接口在 TTL 内复用，请求失败时回退到过期缓存。
+  const memoryApiCache = new Map<string, { expiresAt: number; data: unknown }>();
+  const inflightApiRequests = new Map<string, Promise<unknown>>();
+
+  function readCachedApi(key: string): { data: unknown; fresh: boolean } | null {
+    const memory = memoryApiCache.get(key);
+    if (memory) return { data: memory.data, fresh: Date.now() < memory.expiresAt };
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (!isPlainObject(parsed) || !('data' in parsed) || typeof parsed.expiresAt !== 'number') {
+        return null;
+      }
+      return { data: parsed.data, fresh: Date.now() < parsed.expiresAt };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCachedApi(key: string, data: unknown): void {
+    const entry = { expiresAt: Date.now() + API_CACHE_TTL_MS, data };
+    memoryApiCache.set(key, entry);
+    try {
+      window.localStorage.setItem(key, JSON.stringify(entry));
+    } catch {
+      // localStorage 不可用时仅使用内存缓存
+    }
+  }
+
+  function clearApiCache(): void {
+    memoryApiCache.clear();
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith(API_CACHE_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) window.localStorage.removeItem(key);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   async function fetchApiJson(path: string, init: RequestInit = {}): Promise<unknown> {
-    const response = await fetchWithTimeout(`${apiBase}${path}`, init);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
+    const url = `${apiBase}${path}`;
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (method !== 'GET') {
+      const response = await fetchWithTimeout(url, init);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data: unknown = await response.json();
+      // 阅读量等写操作成功后清掉本地缓存，下一次读取拿到最新数据
+      clearApiCache();
+      return data;
+    }
+    const cacheKey = `${API_CACHE_PREFIX}${url}`;
+    const cached = readCachedApi(cacheKey);
+    if (cached && cached.fresh) return cached.data;
+    const pending = inflightApiRequests.get(cacheKey);
+    if (pending) return pending;
+    const request = (async () => {
+      try {
+        const response = await fetchWithTimeout(url, init);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data: unknown = await response.json();
+        writeCachedApi(cacheKey, data);
+        return data;
+      } catch (error) {
+        if (cached) return cached.data;
+        throw error;
+      } finally {
+        inflightApiRequests.delete(cacheKey);
+      }
+    })();
+    inflightApiRequests.set(cacheKey, request);
+    return request;
   }
 
   async function loadManifest(): Promise<Map<string, ManifestPost> | null> {
@@ -201,6 +294,73 @@ function main(): void {
       listItem.append(rank, link, meta);
       listElement.append(listItem);
     });
+  }
+
+  function recommendedTags(manifest: Map<string, ManifestPost>): TagItem[] {
+    const counts = new Map<string, number>();
+    for (const post of manifest.values()) {
+      for (const tag of post.tags) {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+      .slice(0, tagLimit)
+      .map(([name, views]) => ({ name, views }));
+  }
+
+  function renderTags(
+    tags: TagItem[] | null,
+    manifest: Map<string, ManifestPost> | null,
+    failed: boolean,
+  ): void {
+    const section = document.querySelector<HTMLElement>('[data-tags-section]');
+    if (!section) return;
+    const headingElement = section.querySelector<HTMLElement>('[data-tags-heading]');
+    const statusElement = section.querySelector<HTMLElement>('[data-tags-status]');
+    const listElement = section.querySelector<HTMLElement>('[data-tags-list]');
+    if (!statusElement || !listElement) return;
+
+    listElement.replaceChildren();
+    if (!manifest) {
+      statusElement.textContent = '标签暂时无法加载';
+      statusElement.hidden = false;
+      listElement.hidden = true;
+      return;
+    }
+
+    const knownTags = new Set<string>();
+    for (const post of manifest.values()) {
+      for (const tag of post.tags) knownTags.add(tag);
+    }
+    const hotTags = (tags ?? []).filter((item) => knownTags.has(item.name)).slice(0, tagLimit);
+    const isFallback = failed || hotTags.length === 0;
+    const visibleItems = isFallback ? recommendedTags(manifest) : hotTags;
+
+    if (headingElement) headingElement.textContent = isFallback ? '推荐标签' : '热门标签';
+    if (visibleItems.length === 0) {
+      statusElement.textContent = '暂无标签';
+      statusElement.hidden = false;
+      listElement.hidden = true;
+      return;
+    }
+
+    statusElement.hidden = true;
+    listElement.hidden = false;
+    for (const item of visibleItems) {
+      const listItem = document.createElement('li');
+      const link = document.createElement('a');
+      link.className = 'hot-tag-link';
+      link.href = '/tags.html';
+      const name = document.createElement('span');
+      name.textContent = item.name;
+      const count = document.createElement('span');
+      count.className = 'hot-tag-count';
+      count.textContent = isFallback ? `${item.views} 篇` : String(item.views);
+      link.append(name, count);
+      listItem.append(link);
+      listElement.append(listItem);
+    }
   }
 
   let pendingHref = '';
@@ -582,6 +742,7 @@ function main(): void {
       const query = new URLSearchParams();
       query.set('slugs', slugs.join(','));
       query.set('hot', '10');
+      query.set('tags', String(tagLimit));
       const payload = await fetchApiJson(`/api/v1/overview?${query.toString()}`);
       overview = parseOverview(payload);
     } catch {
@@ -590,6 +751,7 @@ function main(): void {
 
     if (!overview) {
       renderHot(null, manifest, true);
+      renderTags(null, manifest, true);
       return;
     }
     for (const element of elements) {
@@ -601,6 +763,7 @@ function main(): void {
       if (isNonNegativeInteger(value)) element.textContent = String(value);
     }
     renderHot(overview.hot, manifest, false);
+    renderTags(overview.tags, manifest, false);
   }
 
   async function initArchive(): Promise<void> {
@@ -625,16 +788,18 @@ function main(): void {
       alreadyViewed = false;
     }
 
-    const manifestPromise = loadManifest();
+    const manifest = await loadManifest();
+    const postTags = manifest?.get(articleSlug)?.tags ?? [];
     let hot: HotItem[] | null = null;
+    let tags: TagItem[] | null = null;
     let failed = false;
 
     if (!alreadyViewed) {
       try {
-        const payload = await fetchApiJson('/api/v1/views?hot=10', {
+        const payload = await fetchApiJson(`/api/v1/views?hot=10&tags=${tagLimit}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ slug: articleSlug }),
+          body: JSON.stringify({ slug: articleSlug, tags: postTags }),
         });
         const parsed = parsePostedViews(payload);
         if (!parsed) {
@@ -647,6 +812,7 @@ function main(): void {
           }
           updateViewElements(articleSlug, parsed.views);
           hot = parsed.hot;
+          tags = parsed.tags;
         }
       } catch {
         failed = true;
@@ -656,6 +822,7 @@ function main(): void {
         const query = new URLSearchParams();
         query.set('slugs', articleSlug);
         query.set('hot', '10');
+        query.set('tags', String(tagLimit));
         const payload = await fetchApiJson(`/api/v1/overview?${query.toString()}`);
         const parsed = parseOverview(payload);
         if (!parsed) {
@@ -666,14 +833,15 @@ function main(): void {
             : 0;
           if (isNonNegativeInteger(current)) updateViewElements(articleSlug, current);
           hot = parsed.hot;
+          tags = parsed.tags;
         }
       } catch {
         failed = true;
       }
     }
 
-    const manifest = await manifestPromise;
     renderHot(hot, manifest, failed || !hot);
+    renderTags(tags, manifest, failed || tags === null);
   }
 
   if (page === 'home') {

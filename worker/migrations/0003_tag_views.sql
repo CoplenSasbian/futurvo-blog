@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS tag_views (
+  tag TEXT PRIMARY KEY,
+  views INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);

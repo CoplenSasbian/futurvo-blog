@@ -336,8 +336,9 @@ pinned: false
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/health` | 健康检查，执行 D1 轻量查询；成功 200，D1 异常 503 |
-| GET | `/api/v1/overview` | 批量查询 slug 阅读量并返回热点排行；不递增 |
-| POST | `/api/v1/views` | 文章阅读量原子自增，返回最新值和热点；body `{ "slug": "..." }` |
+| GET | `/api/v1/overview` | 批量查询 slug 阅读量，并返回热点排行与热门标签；首页一次请求拿到全部动态数据；不递增 |
+| GET | `/api/v1/tags` | 按标签阅读量返回热门标签，`?limit=8`（1–20） |
+| POST | `/api/v1/views` | 文章阅读量原子自增并累加标签阅读量；body `{ "slug": "...", "tags": ["标签1", "标签2"] }`（`tags` 可省略）；返回最新值、热点与热门标签 |
 | POST | `/api/v1/link-clicks` | 上报站外绝对链接点击，body `{ "url": "..." }` |
 | GET | `/api/v1/link-clicks` | 查询外链与映射链接累计点击量 |
 | GET | `/go/<key>` | 映射链接跳转提示页（不计数） |
@@ -346,6 +347,9 @@ pinned: false
 
 通用约束：
 
+- 首页只发一次 `GET /api/v1/overview?slugs=...&hot=10&tags=8`，响应里的 `views`、`hot`、`tags` 覆盖全部动态内容；文章页的 `POST /api/v1/views` 也会返回 `tags`。
+- 动态数据在浏览器本地按 60 秒 TTL 缓存（localStorage，请求失败时回退到过期缓存，写操作成功后清空缓存），并发重复请求会合并，刷新页面不会重复请求 API。
+- 标签阅读量来自 `POST /api/v1/views` 随文章传入的 `tags`；没有阅读数据的标签会回退为按文章数排序的「推荐标签」。
 - Worker 校验 `Origin`（`vars.ALLOWED_ORIGINS`）；带不允许 Origin 的 API 请求返回 403 `ORIGIN_NOT_ALLOWED`；不带 Origin 的 curl/服务端请求允许。前端同源请求不需要 CORS。
 - API 响应包含 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Vary: Origin`；所有 D1 查询参数绑定。
 - 错误响应统一为 `{ "error": { "code": "...", "message": "..." } }`。
@@ -359,7 +363,7 @@ npm test
 ```
 
 - 站点测试：`site/test/core.test.ts` 校验 frontmatter schema、日期与排序、manifest、图片引用解析；`site/test/build.test.ts` 用临时 fixture 执行完整 `astro build`，验证输出文件、草稿排除、manifest、链接标记、外链提示占位、原始 HTML 处理、代码高亮、非法 slug 与缺失图片构建失败等。
-- Worker 测试：`worker/test/worker.test.ts` 使用 Miniflare + 本地 D1 应用 `worker/migrations/` 两个迁移，覆盖健康检查、overview/views、link-clicks、`/go` 提示页与 confirm 计数、并发自增、CORS、参数/请求体校验等。
+- Worker 测试：`worker/test/worker.test.ts` 使用 Miniflare + 本地 D1 应用 `worker/migrations/` 迁移，覆盖健康检查、overview/views/tags、link-clicks、`/go` 提示页与 confirm 计数、并发自增、CORS、参数/请求体校验等。
 - 测试不依赖真实网络、真实 D1 或生产 Worker。
 
 ## 故障排查

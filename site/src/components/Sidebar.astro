@@ -1,6 +1,7 @@
 ---
 import type { Post } from '../lib/core';
 import HotPosts from './HotPosts.astro';
+import HotTags from './HotTags.astro';
 
 interface Props {
   recentPosts: Post[];
@@ -27,4 +28,5 @@ const { recentPosts } = Astro.props;
   </section>
 
   <HotPosts />
+  <HotTags />
 </aside>
