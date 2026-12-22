@@ -12,6 +12,25 @@ const fail = (file, message) => failures.push(`${file}: ${message}`);
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const exists = (file) => fs.existsSync(path.join(root, file));
 
+// 只有上游模板仓库需要执行这套"占位符"检查；Fork 出的个人博客需要写真实域名和 D1 配置，不适用。
+const TEMPLATE_REPO = 'CoplenSasbian/futurvo-blog';
+function isTemplateRepo() {
+  const fromEnv = process.env.GITHUB_REPOSITORY;
+  if (fromEnv) return fromEnv.toLowerCase() === TEMPLATE_REPO.toLowerCase();
+  try {
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' })
+      .trim()
+      .toLowerCase();
+    return url.includes(`github.com/${TEMPLATE_REPO.toLowerCase()}`);
+  } catch {
+    return false;
+  }
+}
+if (!isTemplateRepo()) {
+  console.log('非上游模板仓库（fork / 个人博客），跳过模板占位符安全检查。');
+  process.exit(0);
+}
+
 const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
   cwd: root,
   encoding: 'utf8',
@@ -44,15 +63,11 @@ for (const required of ['.env', '.dev.vars', '.wrangler/', 'worker/wrangler.prod
 // 3. 站点域名：模板仓库（存在 .template-repo 标记）必须保持 example.com 占位符；
 //    README 不能泄露真实站点域名；站点配置必须与 CNAME 一致。
 const PLACEHOLDER_DOMAIN = 'blog.example.com';
-const isTemplate = exists('.template-repo');
 const siteDomain = exists('site/public/CNAME') ? read('site/public/CNAME').trim().toLowerCase() : '';
 const readme = exists('README.md') ? read('README.md') : '';
 if (!siteDomain) fail('site/public/CNAME', '缺少站点域名');
-if (isTemplate && siteDomain !== PLACEHOLDER_DOMAIN) {
+if (siteDomain !== PLACEHOLDER_DOMAIN) {
   fail('site/public/CNAME', `模板仓库的站点域名必须保持占位符 ${PLACEHOLDER_DOMAIN}`);
-}
-if (siteDomain && siteDomain !== PLACEHOLDER_DOMAIN && readme.toLowerCase().includes(siteDomain)) {
-  fail('README.md', 'README 不能包含真实站点域名，请使用 example.com 占位符');
 }
 const expectedSiteUrl = `https://${siteDomain}`;
 for (const [file, snippet] of [
@@ -71,9 +86,6 @@ if (!exists(wranglerPath)) {
   fail(wranglerPath, '缺少 Worker 配置模板');
 } else {
   const wrangler = read(wranglerPath);
-  if (siteDomain && siteDomain !== PLACEHOLDER_DOMAIN && wrangler.toLowerCase().includes(siteDomain)) {
-    fail(wranglerPath, '模板里不能包含真实站点域名');
-  }
   const databaseIds = [...wrangler.matchAll(/"database_id"\s*:\s*"([^"]*)"/g)].map((m) => m[1]);
   if (databaseIds.length !== 1 || databaseIds[0] !== 'YOUR_D1_DATABASE_ID') {
     fail(wranglerPath, 'database_id 必须保持占位符 YOUR_D1_DATABASE_ID');

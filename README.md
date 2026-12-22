@@ -379,6 +379,8 @@ npm test
 npm run check:public
 ```
 
+以上占位符与扫描只针对本模板仓库（`CoplenSasbian/futurvo-blog`）本身；Fork 出的个人博客仓库请按部署步骤把占位符替换成自己的域名和 D1 配置，脚本会自动跳过模板检查。
+
 ## 故障排查
 
 - **同源 `/api/...` 返回 404 或 HTML 页面**：确认已执行 `npm run worker:deploy` 绑定 `blog.example.com/api/*` 与 `/go/*` 路由、`zone_name` 正确，且 Cloudflare 的 `blog` 记录为 Proxied；确认没有给站点域名设置 Worker 自定义域或整站路由。
