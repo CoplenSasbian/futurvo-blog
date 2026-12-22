@@ -385,7 +385,7 @@ pinned: false
 | GET | `/api/v1/site` | 读取站点信息 `{ title, description, author, url }`（存于 KV `site:config`，未配置时返回空字符串） |
 | POST | `/api/v1/admin/login` | 后台登录：body `{ "password": "<ADMIN_TOKEN>" }`，校验成功后签发 8 小时有效的会话 token，并写登录审计日志（含 IP、地域） |
 | POST | `/api/v1/admin/logout` | 退出登录：注销会话 token，写退出日志 |
-| GET | `/api/v1/admin/logs` | 操作日志：需要会话 token；`?limit=50`（1–100），返回最近的登录、退出与站点修改记录（含 IP、国家/地区/城市/机房/时区、User-Agent、详情） |
+| GET | `/api/v1/admin/logs` | 操作日志：需要会话 token；分页参数 `?page=1&pageSize=20`（`pageSize` 1–100），返回 `logs` 与 `pagination: { page, pageSize, total, totalPages }`（含 IP、国家/地区/城市/机房/时区、User-Agent、详情） |
 | GET | `/api/v1/admin/stats` | 热度管理：需要会话 token；返回 `views`（展示阅读量）、`realViews`（真实阅读量）、`tags`（展示标签热度）、`realTags`（真实标签热度） |
 | PUT | `/api/v1/admin/stats` | 热度管理：需要会话 token；body `{ "views": { "slug": N }, "tags": { "标签": N } }`，**只修改展示列**，真实列保持不变；写入 `stats_update` 审计日志 |
 | PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要会话 token `Authorization: Bearer <token>`；body 为 `{ title, description, author, url }`；修改写入审计日志 |
@@ -410,7 +410,7 @@ pinned: false
 - 错误响应统一为 `{ "error": { "code": "...", "message": "..." } }`。
 - Worker 不保存文章、不渲染 Markdown、不代理整站资源；`/go/<key>` 仅返回固定无脚本提示页。
 - 只保存累计点击量（`external` 为规范化后的 URL，`mapping` 为 key），不保存点击明细、IP、User-Agent、Referer、Cookie 或用户标识。
-- 后台管理页为 `/admin.html`（GitHub Pages 静态页），使用独立的后台 Console UI，不复用前台样式和脚本；登录获取的会话 token 仅存于当前浏览器 `sessionStorage`，有效期 8 小时，过期或退出后失效。审计日志保存在 D1 的 `admin_logs` 表中，后台「操作日志」页可查看最近 50 条。
+- 后台管理页为 `/admin.html`（GitHub Pages 静态页），使用独立的后台 Console UI，不复用前台样式和脚本；登录获取的会话 token 仅存于当前浏览器 `sessionStorage`，有效期 8 小时，过期或退出后失效。审计日志保存在 D1 的 `admin_logs` 表中，后台「操作日志」页按每页 20 条分页查看。
 
 ## 测试
 

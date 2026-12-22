@@ -7,7 +7,7 @@ import {
   parseStoredSiteInfo,
   parseAllowedOrigins,
   parseHotParam,
-  parseAdminLogLimitParam,
+  parseAdminLogPageParams,
   parseLoginInput,
   parseSlugsParam,
   parseTagLimitParam,
@@ -538,13 +538,13 @@ interface AdminLogRow {
   created_at: string;
 }
 
-async function readAdminLogs(db: D1Database, limit: number) {
+async function readAdminLogs(db: D1Database, limit: number, offset: number) {
   const result = await db
     .prepare(
       `SELECT id, action, ip, country, region, city, colo, timezone, user_agent, detail, created_at
-       FROM admin_logs ORDER BY created_at DESC, id DESC LIMIT ?`,
+       FROM admin_logs ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
     )
-    .bind(limit)
+    .bind(limit, offset)
     .all<AdminLogRow>();
   return (result.results ?? []).map((row) => ({
     id: Number(row.id),
@@ -650,10 +650,20 @@ async function handleAdminLogs(
   if (!session) {
     return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
   }
-  const limitResult = parseAdminLogLimitParam(url.searchParams);
-  if (!limitResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
-  const logs = await readAdminLogs(env.DB, limitResult.value);
-  return apiJson({ logs, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
+  const pageResult = parseAdminLogPageParams(url.searchParams);
+  if (!pageResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+  const { page: requestedPage, pageSize } = pageResult.value;
+  const totalRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM admin_logs').first<{ total: number }>();
+  const total = Number(totalRow?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const logs = await readAdminLogs(env.DB, pageSize, (page - 1) * pageSize);
+  return apiJson(
+    { logs, pagination: { page, pageSize, total, totalPages }, generatedAt: new Date().toISOString() },
+    200,
+    origin,
+    originAllowed,
+  );
 }
 
 async function handleAdminSite(

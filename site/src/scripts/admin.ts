@@ -41,6 +41,11 @@ function initAdmin(): void {
   const logsTableWrap = $('logs-table-wrap');
   const logsRefresh = $('logs-refresh') as HTMLButtonElement;
   const logCount = $('log-count');
+  const logsPrev = $('logs-prev') as HTMLButtonElement;
+  const logsNext = $('logs-next') as HTMLButtonElement;
+  const logsPageEl = $('logs-page');
+  const LOGS_PAGE_SIZE = 20;
+  let logsPage = 1;
   const navButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-admin-view]')];
   const viewSite = $('view-site');
   const viewLogs = $('view-logs');
@@ -157,9 +162,9 @@ function initAdmin(): void {
     return date.toLocaleString('zh-CN', { hour12: false });
   }
 
-  function renderLogs(logs: AdminLog[]): void {
+  function renderLogs(logs: AdminLog[], total: number): void {
     logsBody.replaceChildren();
-    logCount.textContent = String(logs.length);
+    logCount.textContent = String(total);
     if (logs.length === 0) {
       logsEmpty.hidden = false;
       logsTableWrap.hidden = true;
@@ -224,18 +229,29 @@ function initAdmin(): void {
     if (!currentToken) return;
     setMessage(logsStatus, '正在加载日志…');
     try {
-      const response = await adminFetch('/api/v1/admin/logs?limit=50');
+      const response = await adminFetch(`/api/v1/admin/logs?page=${logsPage}&pageSize=${LOGS_PAGE_SIZE}`);
       if (!response.ok) {
         if (response.status !== 401) setMessage(logsStatus, `读取日志失败（HTTP ${response.status}）`, 'error');
         return;
       }
-      const payload: unknown = await response.json();
-      const logs = (payload as { logs?: unknown } | null)?.logs;
+      const payload = (await response.json()) as {
+        logs?: unknown;
+        pagination?: { page?: unknown; pageSize?: unknown; total?: unknown; totalPages?: unknown };
+      } | null;
+      const logs = payload?.logs;
       if (!Array.isArray(logs)) {
         setMessage(logsStatus, '读取日志失败：响应格式不正确', 'error');
         return;
       }
-      renderLogs(logs as AdminLog[]);
+      const pagination = payload?.pagination;
+      const total = typeof pagination?.total === 'number' ? pagination.total : logs.length;
+      const totalPages = typeof pagination?.totalPages === 'number' && pagination.totalPages >= 1 ? pagination.totalPages : 1;
+      const page = typeof pagination?.page === 'number' && pagination.page >= 1 ? pagination.page : 1;
+      logsPage = page;
+      renderLogs(logs as AdminLog[], total);
+      logsPageEl.textContent = `第 ${logsPage} / ${totalPages} 页 · 共 ${total} 条`;
+      logsPrev.disabled = logsPage <= 1;
+      logsNext.disabled = logsPage >= totalPages;
       setMessage(logsStatus, '');
     } catch {
       setMessage(logsStatus, '读取日志失败：网络不可用', 'error');
@@ -638,6 +654,16 @@ function initAdmin(): void {
 
   siteReload.addEventListener('click', () => { void loadSite(); });
   logsRefresh.addEventListener('click', () => { void loadLogs(); });
+  logsPrev.addEventListener('click', () => {
+    if (logsPage > 1) {
+      logsPage -= 1;
+      void loadLogs();
+    }
+  });
+  logsNext.addEventListener('click', () => {
+    logsPage += 1;
+    void loadLogs();
+  });
   statsReload.addEventListener('click', () => { void loadStats(); });
   statsSave.addEventListener('click', () => { void saveStats(); });
   statsRandom.addEventListener('click', randomizeStats);

@@ -457,9 +457,11 @@ describe('site config (KV) and admin console APIs', () => {
     expect(wrongMethod.headers.get('Allow')).toBe('PUT, OPTIONS');
     expect((await jsonBody(await request('/api/v1/site'))).site.title).toBe('');
 
-    const badLimit = await getLogs(token, '?limit=0');
-    expect(badLimit.status).toBe(400);
-    expect((await jsonBody(badLimit)).error.code).toBe('INVALID_QUERY');
+    for (const query of ['?page=0', '?page=abc', '?pageSize=0', '?pageSize=101', '?pageSize=abc']) {
+      const bad = await getLogs(token, query);
+      expect(bad.status).toBe(400);
+      expect((await jsonBody(bad)).error.code).toBe('INVALID_QUERY');
+    }
   });
 
   it('saves normalized site info to KV and appends site_update audit logs', async () => {
@@ -638,6 +640,33 @@ describe('site config (KV) and admin console APIs', () => {
     stats = await jsonBody(await getStats());
     expect(stats.views['fresh-post']).toBe(51);
     expect(stats.realViews['fresh-post']).toBe(1);
+  });
+
+  it('paginates admin logs with page/pageSize, total and totalPages', async () => {
+    const token = (await jsonBody(await login())).token; // login log
+    for (let i = 0; i < 24; i += 1) await login('wrong-password'); // +24 login_failed logs
+
+    const first = await jsonBody(await getLogs(token, '?page=1&pageSize=10'));
+    expect(first.logs).toHaveLength(10);
+    expect(first.pagination).toEqual({ page: 1, pageSize: 10, total: 25, totalPages: 3 });
+
+    const second = await jsonBody(await getLogs(token, '?page=2&pageSize=10'));
+    expect(second.logs).toHaveLength(10);
+    expect(second.pagination).toEqual({ page: 2, pageSize: 10, total: 25, totalPages: 3 });
+    const firstIds = new Set(first.logs.map((entry: { id: number }) => entry.id));
+    expect(second.logs.every((entry: { id: number }) => !firstIds.has(entry.id))).toBe(true);
+
+    const third = await jsonBody(await getLogs(token, '?page=3&pageSize=10'));
+    expect(third.logs).toHaveLength(5);
+    expect(third.pagination).toEqual({ page: 3, pageSize: 10, total: 25, totalPages: 3 });
+
+    const clamped = await jsonBody(await getLogs(token, '?page=99&pageSize=10'));
+    expect(clamped.pagination.page).toBe(3);
+    expect(clamped.logs).toHaveLength(5);
+
+    const defaultPage = await jsonBody(await getLogs(token));
+    expect(defaultPage.pagination).toEqual({ page: 1, pageSize: 20, total: 25, totalPages: 2 });
+    expect(defaultPage.logs).toHaveLength(20);
   });
 });
 

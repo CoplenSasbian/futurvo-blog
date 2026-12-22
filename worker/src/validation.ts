@@ -109,19 +109,35 @@ export function parseLoginInput(value: unknown): { ok: true; password: string } 
   return { ok: true, password };
 }
 
-export type AdminLogLimitResult =
-  | { ok: true; value: number }
+export interface AdminLogPageParams {
+  page: number;
+  pageSize: number;
+}
+
+export type AdminLogPageResult =
+  | { ok: true; value: AdminLogPageParams }
   | { ok: false; code: 'INVALID_QUERY' };
 
-export function parseAdminLogLimitParam(params: URLSearchParams): AdminLogLimitResult {
-  const raw = params.get('limit');
-  if (raw === null) return { ok: true, value: 50 };
-  if (!/^\d+$/.test(raw)) return { ok: false, code: 'INVALID_QUERY' };
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1 || value > 100) {
-    return { ok: false, code: 'INVALID_QUERY' };
+export function parseAdminLogPageParams(params: URLSearchParams): AdminLogPageResult {
+  const rawPage = params.get('page');
+  const rawPageSize = params.get('pageSize');
+  let page = 1;
+  let pageSize = 20;
+  if (rawPage !== null) {
+    if (!/^\d+$/.test(rawPage)) return { ok: false, code: 'INVALID_QUERY' };
+    page = Number(rawPage);
+    if (!Number.isInteger(page) || page < 1 || page > 1_000_000) {
+      return { ok: false, code: 'INVALID_QUERY' };
+    }
   }
-  return { ok: true, value };
+  if (rawPageSize !== null) {
+    if (!/^\d+$/.test(rawPageSize)) return { ok: false, code: 'INVALID_QUERY' };
+    pageSize = Number(rawPageSize);
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      return { ok: false, code: 'INVALID_QUERY' };
+    }
+  }
+  return { ok: true, value: { page, pageSize } };
 }
 
 export type NormalizedUrlResult =
