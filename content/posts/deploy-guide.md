@@ -1,0 +1,190 @@
+---
+title: "部署指南：把蜉蝣部署到你的域名"
+date: 2026-12-22T20:00:00+08:00
+summary: "从 Fork 模板到上线：一步步配置 GitHub Actions、Cloudflare D1 与 Worker、DNS 和 GitHub Pages。"
+tags: ["部署", "教程"]
+cover: "/images/deploy-guide/cover.svg"
+draft: false
+pinned: false
+---
+
+> 这篇教程会带你把蜉蝣部署到自己的域名：静态页面交给 GitHub Pages，阅读量、热点排行和映射链接由 Cloudflare Worker + D1 在同源下提供。全程大约 15～20 分钟。
+
+文中统一用 `blog.example.com` 代表你的博客域名，`example.com` 代表接入 Cloudflare 的主域名，`<your-github-username>` 代表你的 GitHub 用户名。实际操作时请全部替换成你自己的信息。
+
+## 开始之前
+
+- 一个 GitHub 账号
+- 一个 Cloudflare 账号，且域名已经接入 Cloudflare（域名服务器 NS 托管在 Cloudflare 上）
+- 本地安装 Node.js 22 LTS 和 npm
+
+## 第 1 步：Fork 模板并启用 Actions
+
+打开模板仓库页面，点击右上角的 **Fork**，把它复制到你自己的账号下。
+
+![GitHub 上 Fork 模板仓库](/images/deploy-guide/step-01-fork.png)
+
+*图 1：点击 Fork 创建属于自己的仓库*
+
+Fork 完成后，GitHub 默认不会在 fork 中运行工作流。进入仓库的 **Actions** 标签页，点击按钮启用 workflows。
+
+![在 Actions 页面启用工作流](/images/deploy-guide/step-02-enable-actions.png)
+
+*图 2：Fork 后需要手动启用 Actions*
+
+启用之后，每次 push 到 `main` 都会自动运行 CI 和 Deploy Pages。把仓库 clone 到本地，安装依赖：
+
+```bash
+git clone https://github.com/<your-github-username>/futurvo-blog.git
+cd futurvo-blog
+npm ci
+```
+
+## 第 2 步：把站点地址换成你的域名
+
+模板里的站点地址都是 `example.com` 占位符，需要改成你自己的域名。一共四处：
+
+| 文件 | 改成 |
+| --- | --- |
+| `site/public/CNAME` | `blog.example.com` |
+| `site/public/robots.txt` | `Sitemap: https://blog.example.com/sitemap.xml` |
+| `site/src/config.ts` | `url: 'https://blog.example.com'` |
+| `site/astro.config.mjs` | `const SITE_URL = 'https://blog.example.com'` |
+
+文章里的站内链接建议用相对路径（例如 `/archive.html`），这样换域名时不用改文章。前端 API 请求默认就是同源相对路径，不需要配置 API 地址。
+
+## 第 3 步：创建 D1 并部署 Worker
+
+回到项目根目录，登录 Cloudflare 并创建 D1 数据库：
+
+```bash
+npx wrangler login
+npx wrangler d1 create futurvo-blog-views-db
+```
+
+![终端里创建 D1 数据库](/images/deploy-guide/step-03-d1.png)
+
+*图 3：复制输出中的 `database_id`*
+
+把输出中的 `database_id` 填进 `worker/wrangler.jsonc`，同时把域名、Zone 和允许来源改成你自己的：
+
+```jsonc
+{
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "futurvo-blog-views-db",
+      "database_id": "YOUR_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "routes": [
+    { "pattern": "blog.example.com/api/*", "zone_name": "example.com" },
+    { "pattern": "blog.example.com/go/*", "zone_name": "example.com" }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://blog.example.com,http://localhost:4321,http://127.0.0.1:4321"
+  }
+}
+```
+
+几个容易填错的地方：
+
+- `binding` 必须保持 `DB`，代码里用的是 `env.DB`。
+- `zone_name` 是主域名 `example.com`，不要带 `blog.`；`pattern` 才是完整站点域名。
+- 只需要 `/api/*` 和 `/go/*` 两条路径 Route，**不要**给站点域名设置 Worker 自定义域或整站路由，否则静态页面会被 Worker 接管。
+- `ALLOWED_ORIGINS` 是逗号分隔的允许来源，生产必须包含 `https://blog.example.com`。
+
+然后应用数据库迁移并部署 Worker：
+
+```bash
+cd worker
+npx wrangler d1 migrations apply futurvo-blog-views-db --local
+npx wrangler d1 migrations apply futurvo-blog-views-db --remote
+cd ..
+npm run worker:deploy
+```
+
+![Wrangler 部署 Worker 成功](/images/deploy-guide/step-04-worker-deploy.png)
+
+*图 4：看到 `/api/*` 和 `/go/*` 两条 Route 即部署成功*
+
+## 第 4 步：在 Cloudflare 配置 DNS
+
+进入 Cloudflare 控制台，选择你的主域名 `example.com`，打开 **DNS → Records**，点击 **Add record** 添加一条记录：
+
+- 类型：`CNAME`
+- 名称：`blog`
+- 目标：`<your-github-username>.github.io`
+- 代理状态：**Proxied / 橙色云**
+- TTL：`Auto`
+
+![Cloudflare DNS 添加 CNAME 记录](/images/deploy-guide/step-05-dns.png)
+
+*图 5：CNAME 指向 `<your-github-username>.github.io`，并保持橙色云代理*
+
+Worker Routes 只在域名处于 Proxied（橙色云）状态时生效。静态页面由 Cloudflare 正常回源 GitHub Pages；Cloudflare 侧建议把 SSL/TLS 模式设为 **Full (strict)**。
+
+## 第 5 步：push 上线并验证
+
+提交改动并 push 到 `main`：
+
+```bash
+git add -A
+git commit -m "Configure my blog"
+git push origin main
+```
+
+打开仓库的 **Actions** 页面，可以看到 `CI` 和 `Deploy Pages` 两个工作流。等它们都变成绿色对勾，静态站点就部署完成了。
+
+![GitHub Actions 中 CI 与 Deploy Pages 都成功](/images/deploy-guide/step-06-actions.png)
+
+*图 6：CI 与 Deploy Pages 均为 success*
+
+现在打开 `https://blog.example.com`，应该能看到和下图类似的首页：
+
+![部署完成后的博客首页](/images/deploy-guide/step-07-live.png)
+
+*图 7：部署完成后访问自己的域名*
+
+再检查一下同源 API 和映射链接：
+
+```bash
+curl https://blog.example.com/api/v1/health
+# {"ok":true,"service":"futurvo-blog-views","version":"1"}
+
+curl -I https://blog.example.com/go/example-link
+# HTTP/2 200
+```
+
+首页和文章页能看到阅读量、热点排行在加载，就说明同源 API 已经接通了。
+
+## 本地开发
+
+在推送之前，可以完全在本地调试：
+
+```bash
+# 终端 1：本地 Worker（需要先在 worker/wrangler.jsonc 填好 database_id）
+cd worker
+npx wrangler d1 migrations apply futurvo-blog-views-db --local
+npx wrangler dev
+
+# 终端 2：让前端请求本地 Worker
+PUBLIC_API_BASE=http://127.0.0.1:8787 npm run dev
+```
+
+PowerShell 下设置环境变量：`$env:PUBLIC_API_BASE='http://127.0.0.1:8787'; npm run dev`。本地调试也可以直接运行 `npm test` 和 `npm run build`。
+
+## 常见问题
+
+| 现象 | 排查方向 |
+| --- | --- |
+| `/api/...` 返回 404 或 HTML | 确认 Worker 已部署、Routes 绑定到 `blog.example.com/api/*` 和 `/go/*`，`zone_name` 正确，且 Cloudflare DNS 为 Proxied（橙色云）；确认没有给站点域名设置 Worker 自定义域 |
+| API 返回 403 `ORIGIN_NOT_ALLOWED` | 检查 `ALLOWED_ORIGINS` 是否完整包含当前页面来源（协议 + 域名 + 端口） |
+| canonical、sitemap、CNAME 还是 `example.com` | 确认第 2 步的四处站点地址都已改成你的域名 |
+| 映射链接返回 404 | 检查 key 是否存在 `worker/src/links.json`、是否符合 slug 规则，修改后重新 `npm run worker:deploy` |
+| 线上首页不是最新内容 | 打开 Actions 看 `Deploy Pages` 是否成功；不确定时等一两分钟重新触发一次 |
+
+## 图片放在哪里
+
+每篇文章的图片建议放在 `content/images/<文章 slug>/` 下，例如本文的图片都在 `content/images/deploy-guide/`，文章里用 `/images/deploy-guide/step-01-fork.png` 引用，不同文章的图片不会混在一起。

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-label="部署指南：把蜉蝣部署到你的域名">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07131f"/>
+      <stop offset="0.55" stop-color="#0c2a3a"/>
+      <stop offset="1" stop-color="#052e2b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.85" cy="0.15" r="0.6">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="600" fill="url(#bg)"/>
+  <rect width="1200" height="600" fill="url(#glow)"/>
+  <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+    <path d="M0 120H1200M0 240H1200M0 360H1200M0 480H1200"/>
+    <path d="M150 0V600M300 0V600M450 0V600M600 0V600M750 0V600M900 0V600M1050 0V600"/>
+  </g>
+  <g font-family="system-ui, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif">
+    <rect x="150" y="80" width="310" height="42" rx="21" fill="url(#pill)" stroke="#ffffff" stroke-opacity="0.22"/>
+    <text x="172" y="108" font-size="17" letter-spacing="3" fill="#a7f3d0">DEPLOYMENT GUIDE · 部署指南</text>
+    <text x="150" y="250" font-size="84" font-weight="800" fill="#ffffff" letter-spacing="-2">从模板到上线</text>
+    <text x="154" y="316" font-size="30" fill="#cbd5e1">把蜉蝣部署到你自己的域名</text>
+    <text x="154" y="362" font-size="20" fill="#94a3b8">GitHub Pages · Cloudflare Worker · D1</text>
+    <line x1="154" y1="420" x2="1040" y2="420" stroke="#ffffff" stroke-opacity="0.18"/>
+    <g font-size="18" fill="#e2e8f0">
+      <circle cx="160" cy="496" r="24" fill="url(#dot)"/><text x="151" y="502" font-size="18" font-weight="700" fill="#052e2b">01</text><text x="198" y="502" fill="#e2e8f0">Fork</text>
+      <circle cx="340" cy="496" r="24" fill="url(#dot)"/><text x="331" y="502" font-size="18" font-weight="700" fill="#052e2b">02</text><text x="378" y="502" fill="#e2e8f0">改域名</text>
+      <circle cx="560" cy="496" r="24" fill="url(#dot)"/><text x="551" y="502" font-size="18" font-weight="700" fill="#052e2b">03</text><text x="598" y="502" fill="#e2e8f0">D1 + Worker</text>
+      <circle cx="800" cy="496" r="24" fill="url(#dot)"/><text x="791" y="502" font-size="18" font-weight="700" fill="#052e2b">04</text><text x="838" y="502" fill="#e2e8f0">DNS</text>
+      <circle cx="970" cy="496" r="24" fill="url(#dot)"/><text x="961" y="502" font-size="18" font-weight="700" fill="#052e2b">05</text><text x="1008" y="502" fill="#e2e8f0">上线</text>
+    </g>
+  </g>
+</svg>

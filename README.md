@@ -272,8 +272,8 @@ pinned: false
 
 ### 3. 图片与链接
 
-- 图片放在 `content/images/`，可使用子目录；构建时原样复制到 `dist/images/`。
-- Markdown 和 cover 使用根路径引用：`![描述](/images/foo.webp)`、`cover: "/images/cover.webp"`。
+- 每篇文章一个图片目录：`content/images/<slug>/`，例如 `content/images/welcome/cover.svg`、`content/images/deploy-guide/step-01-fork.png`；构建时原样复制到 `dist/images/`。
+- Markdown 和 cover 使用根路径引用：`![描述](/images/deploy-guide/step-01-fork.png)`、`cover: "/images/welcome/cover.svg"`。
 - 站内链接建议使用相对路径（例如 `/archive.html`），这样更换域名时无需改文章；host 与站点域名一致的绝对链接也会被视为站内链接。
 - 本地图片缺失时构建失败并指出文件名；Markdown 图片不支持相对路径，请使用根路径。
 - 不自动压缩图片。大文件（exe/zip 等）请放到 GitHub Releases，文章只链接外部 URL。
