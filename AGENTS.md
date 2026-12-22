@@ -7,3 +7,4 @@
 3. README 只能用 `example.com` 等占位符，不要写入真实站点域名、真实链接、邮箱、本机路径或账号信息。
 4. 不要提交 `.env`、`.dev.vars`、`.wrangler/`、私钥/证书或任何凭据。
 5. `.github/workflows/ci.yml` 的 `Public repo safety check` 会强制执行同一检查，不要绕过或削弱它。
+6. `content/` 下的文章和图片属于作者自己的内容，安全检查不扫描、也不限制其中的链接、邮箱或作者信息；不要为了“合规”去删改文章内容。

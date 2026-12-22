@@ -131,6 +131,8 @@ const placeholderMarkers = ['YOUR_', '<your-', 'placeholder', '占位符'];
 const fakeUuidMarkers = ['00000000-0000-0000-0000-000000000000', '12345678-1234-1234-1234-123456789012'];
 for (const file of files) {
   if (file === 'package-lock.json') continue;
+  // 文章内容（content/）归作者自己所有，安全检查不扫描、不限制其中的邮箱、链接、UUID 等信息。
+  if (file.startsWith('content/')) continue;
   const ext = path.extname(file).toLowerCase();
   if (!textExtensions.has(ext) && path.basename(file) !== 'CNAME') continue;
   let text;

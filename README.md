@@ -359,6 +359,8 @@ npm test
 - README、Worker 模板等文档和配置中不要写入真实站点域名，统一使用 `example.com` 占位符。
 - 不要提交本机绝对路径、真实邮箱或账号信息。
 
+`content/` 下的文章和图片是作者自己的内容，由作者自行负责，安全检查会跳过 `content/`，不限制文章里的链接、邮箱、作者信息等。
+
 `npm run check:public` 会扫描工作区并拦截上述内容；CI 会在每次 push / pull request 时运行它，失败直接阻断检查。提交前请先在本地执行：
 
 ```bash
