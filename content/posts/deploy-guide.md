@@ -161,19 +161,15 @@ curl -I https://blog.example.com/go/example-link
 
 ## 本地开发
 
-在推送之前，可以完全在本地调试：
+在推送之前，可以完全在本地调试。在项目根目录执行一条命令：
 
 ```bash
-# 终端 1：本地 Worker（需要先在 worker/wrangler.jsonc 填好 database_id）
-cd worker
-npx wrangler d1 migrations apply futurvo-blog-views-db --local
-npx wrangler dev
-
-# 终端 2：让前端请求本地 Worker
-PUBLIC_API_BASE=http://127.0.0.1:8787 npm run dev
+npm run dev
 ```
 
-PowerShell 下设置环境变量：`$env:PUBLIC_API_BASE='http://127.0.0.1:8787'; npm run dev`。本地调试也可以直接运行 `npm test` 和 `npm run build`。
+脚本会先应用本地 D1 迁移，然后同时启动本地 Worker（`http://127.0.0.1:8787`）和 Astro dev（`http://localhost:4321`），并把 `/api`、`/go` 代理到 Worker —— 开发时和线上一样走同源请求，不需要设置 `PUBLIC_API_BASE`，按 Ctrl+C 会同时退出两个进程。
+
+首次运行前需要先按第 3 步在 `worker/wrangler.jsonc` 填好 `database_id`（本地开发也可以用任意 UUID 占位）。本地调试也可以直接运行 `npm test` 和 `npm run build`。
 
 ## 常见问题
 

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const siteRoot = path.dirname(fileURLToPath(import.meta.url));
 const SITE_URL = 'https://blog.example.com';
 const SITE_HOST = new URL(SITE_URL).hostname.toLowerCase();
+// 本地开发时把 /api 与 /go 代理到本地 Worker，保持与线上一致的同源相对路径。
+const DEV_WORKER_ORIGIN = (process.env.WORKER_ORIGIN?.trim() || 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const contentImagesDir = process.env.BLOG_CONTENT_IMAGES_DIR
@@ -154,6 +156,14 @@ export default defineConfig({
   site: SITE_URL,
   output: 'static',
   outDir,
+  vite: {
+    server: {
+      proxy: {
+        '/api': { target: DEV_WORKER_ORIGIN, changeOrigin: false },
+        '/go': { target: DEV_WORKER_ORIGIN, changeOrigin: false },
+      },
+    },
+  },
   build: {
     format: 'file',
     assets: 'assets',

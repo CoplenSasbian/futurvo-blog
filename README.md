@@ -23,6 +23,7 @@
 .
 ├─ package.json                 npm workspaces 与统一脚本
 ├─ package-lock.json
+├─ scripts/dev.mjs              一条命令启动本地 Worker + Astro dev（含代理）
 ├─ content/
 │  ├─ posts/<slug>.md           文章 Markdown（唯一内容源）
 │  └─ images/                   文章图片，构建时复制到发布根 /images/
@@ -43,7 +44,8 @@
 │  ├─ wrangler.jsonc            Worker 配置模板（域名 / D1 / 变量均需替换成你自己的）
 │  ├─ migrations/
 │  │  ├─ 0001_views.sql         views 表
-│  │  └─ 0002_link_clicks.sql   link_clicks 表
+│  │  ├─ 0002_link_clicks.sql   link_clicks 表
+│  │  └─ 0003_tag_views.sql     tag_views 表（热门标签）
 │  ├─ src/index.ts              Worker 入口（API + /go 提示页）
 │  ├─ src/validation.ts         参数、URL、配置校验
 │  ├─ src/links.json            映射链接配置（key → 目标 URL）
@@ -197,34 +199,33 @@ Worker 没有需要保密的 API Key；如果以后添加密钥，用 `npx wrang
 
 | 名称 | 何时需要 | 示例 | 说明 |
 | --- | --- | --- | --- |
-| `PUBLIC_API_BASE` | 可选，仅本地直连 Worker 时 | `http://127.0.0.1:8787` | 覆盖前端 API 基地址；生产构建留空/不设置即使用同源相对路径 |
+| `PUBLIC_API_BASE` | 可选，一般不需要 | `http://127.0.0.1:8787` | 覆盖前端 API 基地址；默认留空即同源相对路径。`npm run dev` 已通过开发代理走同源，无需设置 |
 | `PUBLIC_PAGE_SIZE` | 可选 | `10` | 首页每页文章数 |
 | `PUBLIC_ARCHIVE_PAGE_SIZE` | 可选 | `10` | 归档每页文章数 |
+| `WORKER_ORIGIN` | 可选，仅 `npm run dev` | `http://127.0.0.1:8787` | Astro dev 的 `/api`、`/go` 代理目标；默认即 `http://127.0.0.1:8787` |
 
 ## 本地开发
 
-首次本地运行前，先按「部署步骤 2」把 `worker/wrangler.jsonc` 的 `database_id` 替换成有效的 D1 ID（本地开发也可以用任意 UUID 占位或真实 ID），然后：
+在项目根目录执行一条命令：
 
 ```bash
-# 初始化本地 D1（在 worker 目录执行）
-cd worker
-npx wrangler d1 migrations apply futurvo-blog-views-db --local
-npx wrangler dev          # http://127.0.0.1:8787
-
-# 另开终端，在项目根目录：让前端请求本地 Worker
-PUBLIC_API_BASE=http://127.0.0.1:8787 npm run dev   # http://localhost:4321
+npm run dev
 ```
 
-PowerShell 下设置环境变量：`$env:PUBLIC_API_BASE='http://127.0.0.1:8787'; npm run dev`。
+`scripts/dev.mjs` 会先应用本地 D1 迁移，再同时启动：
 
-不设置 `PUBLIC_API_BASE` 时前端请求同源 `/api/...`，本地 Astro dev 服务器没有这些接口，静态页面仍可正常预览。
+- 本地 Worker：`http://127.0.0.1:8787`（使用本地 D1）
+- Astro dev：`http://localhost:4321`，并把 `/api`、`/go` 代理到本地 Worker
+
+前端页面始终使用同源相对路径，和线上完全一致，不需要设置 `PUBLIC_API_BASE`。按 Ctrl+C 会一起退出两个进程；端口可用 `WORKER_PORT`、`SITE_PORT` 覆盖。也可以分别执行 `npm run worker:dev` 和 `npm run dev:site`。
 
 ## 常用命令
 
 在仓库根目录执行：
 
 ```text
-npm run dev             本地静态站点预览（Astro dev，默认 http://localhost:4321）
+npm run dev             一条命令启动本地 Worker + Astro dev（同源代理，默认 8787 / 4321）
+npm run dev:site        只启动 Astro dev（http://localhost:4321）
 npm run build           构建 site/dist
 npm run preview         预览构建结果
 npm run typecheck       站点与 Worker 类型检查

@@ -8,7 +8,8 @@
     "worker"
   ],
   "scripts": {
-    "dev": "npm run dev -w site",
+    "dev": "node scripts/dev.mjs",
+    "dev:site": "npm run dev -w site",
     "build": "npm run build -w site",
     "preview": "npm run preview -w site",
     "typecheck": "npm run typecheck -w site && npm run typecheck -w worker",
