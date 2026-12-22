@@ -1,4 +1,2 @@
 User-agent: *
 Allow: /
-
-Sitemap: https://blog.example.com/sitemap.xml

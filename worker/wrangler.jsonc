@@ -13,6 +13,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "SITE_KV",
+      "id": "YOUR_KV_NAMESPACE_ID"
+    }
+  ],
   "routes": [
     {
       "pattern": "blog.example.com/api/*",

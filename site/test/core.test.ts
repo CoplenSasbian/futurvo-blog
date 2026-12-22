@@ -211,9 +211,6 @@ describe('manifest', () => {
     const manifest = buildManifest(
       posts,
       {
-        title: '蜉蝣',
-        description: 'Futurvo 的技术与项目记录',
-        url: 'https://blog.example.com',
         apiBase: '',
         hotLimit: 5,
       },
@@ -222,9 +219,6 @@ describe('manifest', () => {
     expect(manifest).toEqual({
       generatedAt: '2026-12-22T12:00:00.000Z',
       site: {
-        title: '蜉蝣',
-        description: 'Futurvo 的技术与项目记录',
-        url: 'https://blog.example.com',
         apiBase: '',
         hotLimit: 5,
       },

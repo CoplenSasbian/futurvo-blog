@@ -40,16 +40,9 @@ cd futurvo-blog
 npm ci
 ```
 
-## 第 2 步：把站点地址换成你的域名
+## 第 2 步：设置站点域名
 
-模板里的站点地址都是 `example.com` 占位符，需要改成你自己的域名。一共四处：
-
-| 文件 | 改成 |
-| --- | --- |
-| `site/public/CNAME` | `blog.example.com` |
-| `site/public/robots.txt` | `Sitemap: https://blog.example.com/sitemap.xml` |
-| `site/src/config.ts` | `url: 'https://blog.example.com'` |
-| `site/astro.config.mjs` | `const SITE_URL = 'https://blog.example.com'` |
+把 `site/public/CNAME` 改成你的站点域名（例如 `blog.example.com`）。模板里其余的站点身份信息不再写进代码：标题、描述、作者和站点地址会存到 Cloudflare KV，在部署完成后从后台管理页填写。
 
 文章里的站内链接建议用相对路径（例如 `/archive.html`），这样换域名时不用改文章。前端 API 请求默认就是同源相对路径，不需要配置 API 地址。
 
@@ -60,6 +53,7 @@ npm ci
 ```bash
 npx wrangler login
 npx wrangler d1 create futurvo-blog-views-db
+npx wrangler kv namespace create SITE_KV
 ```
 
 ![终端里创建 D1 数据库](/images/deploy-guide/step-03-d1.png)
@@ -78,6 +72,9 @@ npx wrangler d1 create futurvo-blog-views-db
       "migrations_dir": "migrations"
     }
   ],
+  "kv_namespaces": [
+    { "binding": "SITE_KV", "id": "YOUR_KV_NAMESPACE_ID" }
+  ],
   "routes": [
     { "pattern": "blog.example.com/api/*", "zone_name": "example.com" },
     { "pattern": "blog.example.com/go/*", "zone_name": "example.com" }
@@ -93,6 +90,7 @@ npx wrangler d1 create futurvo-blog-views-db
 - `binding` 必须保持 `DB`，代码里用的是 `env.DB`。
 - `zone_name` 是主域名 `example.com`，不要带 `blog.`；`pattern` 才是完整站点域名。
 - 只需要 `/api/*` 和 `/go/*` 两条路径 Route，**不要**给站点域名设置 Worker 自定义域或整站路由，否则静态页面会被 Worker 接管。
+- `kv_namespaces` 的 `id` 填 `wrangler kv namespace create SITE_KV` 输出的 id，`binding` 保持 `SITE_KV`（站点信息就存在这里）。
 - `ALLOWED_ORIGINS` 是逗号分隔的允许来源，生产必须包含 `https://blog.example.com`。
 
 然后应用数据库迁移并部署 Worker：
@@ -103,6 +101,11 @@ npx wrangler d1 migrations apply futurvo-blog-views-db --local
 npx wrangler d1 migrations apply futurvo-blog-views-db --remote
 cd ..
 npm run worker:deploy
+
+# 设置后台管理令牌（按提示输入一个自定义的强令牌，不要写进仓库）
+cd worker
+npx wrangler secret put ADMIN_TOKEN
+cd ..
 ```
 
 ![Wrangler 部署 Worker 成功](/images/deploy-guide/step-04-worker-deploy.png)
@@ -159,6 +162,21 @@ curl -I https://blog.example.com/go/example-link
 
 首页和文章页能看到阅读量、热点排行在加载，就说明同源 API 已经接通了。
 
+## 第 6 步：初始化站点信息（后台管理）
+
+部署完成后访问 `https://blog.example.com/admin.html`（GitHub Pages 上的独立后台页面），输入刚才设置的 `ADMIN_TOKEN` 令牌，填写站点标题、描述、作者和站点地址并保存。保存后这些信息写入 Worker KV，`GET /api/v1/site` 会返回它们，前台页面加载时会自动读取并渲染。
+
+也可以直接用接口写入：
+
+```bash
+curl -X PUT https://blog.example.com/api/v1/admin/site \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"<站点标题>","description":"<站点描述>","author":"<作者>","url":"https://blog.example.com"}'
+```
+
+静态 HTML、RSS、sitemap 会在 GitHub Actions 构建时自动从 `/api/v1/site` 读取并烘焙进去；运行时页面也会再从接口读取一次，所以后台改完信息刷新页面即可看到。
+
 ## 本地开发
 
 在推送之前，可以完全在本地调试。在项目根目录执行一条命令：
@@ -177,7 +195,7 @@ npm run dev
 | --- | --- |
 | `/api/...` 返回 404 或 HTML | 确认 Worker 已部署、Routes 绑定到 `blog.example.com/api/*` 和 `/go/*`，`zone_name` 正确，且 Cloudflare DNS 为 Proxied（橙色云）；确认没有给站点域名设置 Worker 自定义域 |
 | API 返回 403 `ORIGIN_NOT_ALLOWED` | 检查 `ALLOWED_ORIGINS` 是否完整包含当前页面来源（协议 + 域名 + 端口） |
-| canonical、sitemap、CNAME 还是 `example.com` | 确认第 2 步的四处站点地址都已改成你的域名 |
+| 站点标题/描述为空或还是旧值 | 访问 `/admin.html` 检查站点信息是否已保存；首次推送后需要等 Worker 部署并完成一次新的构建 |
 | 映射链接返回 404 | 检查 key 是否存在 `worker/src/links.json`、是否符合 slug 规则，修改后重新 `npm run worker:deploy` |
 | 线上首页不是最新内容 | 打开 Actions 看 `Deploy Pages` 是否成功；不确定时等一两分钟重新触发一次 |
 

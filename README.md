@@ -69,15 +69,11 @@ npm ci
 
 ## 部署步骤
 
-### 1. 把代码里的站点地址改成你的域名
+### 1. 设置站点域名
 
-站点地址直接写在站点配置里，不需要在 GitHub Actions 或构建时注入任何环境变量：
-
-- `site/public/CNAME`：改成你的站点域名，例如 `blog.example.com`
-- `site/public/robots.txt`：把 `Sitemap:` 地址改成 `https://blog.example.com/sitemap.xml`
-- `site/src/config.ts`：`siteConfig.url` 改成 `https://blog.example.com`
-- `site/astro.config.mjs`：`SITE_URL` 改成 `https://blog.example.com`
-- （可选）文章里的站内绝对链接建议改成相对路径，例如 `/archive.html`
+- 把 `site/public/CNAME` 改成你的站点域名，例如 `blog.example.com`（同时用于构建时判断站内链接）。
+- 文章里的站内链接建议使用相对路径，例如 `/archive.html`。
+- 站点标题、描述、作者、站点地址（`title` / `description` / `author` / `url`）**不写在仓库里**：它们保存在 Cloudflare KV，由 Worker 接口 `/api/v1/site` 提供，部署完成后通过 `/admin.html` 后台管理页修改（见第 4 步）。
 
 前端 API 请求默认就是同源相对路径（`/api/v1/...`、`/go/<key>`），不需要配置 API 域名，也不需要 CORS。
 
@@ -89,6 +85,9 @@ npx wrangler login
 
 # 在项目根目录创建 D1（名称可自定，模板默认 futurvo-blog-views-db）
 npx wrangler d1 create futurvo-blog-views-db
+
+# 创建 KV 命名空间（存储站点配置）
+npx wrangler kv namespace create SITE_KV
 ```
 
 把输出中的 `database_id` 填到 `worker/wrangler.jsonc`，并修改该文件里的占位符：
@@ -105,6 +104,12 @@ npx wrangler d1 create futurvo-blog-views-db
       "database_name": "futurvo-blog-views-db",
       "database_id": "YOUR_D1_DATABASE_ID",
       "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "SITE_KV",
+      "id": "YOUR_KV_NAMESPACE_ID"
     }
   ],
   "routes": [
@@ -140,6 +145,14 @@ npm run worker:deploy
 
 部署成功后会看到两条 Worker Route：`blog.example.com/api/*`、`blog.example.com/go/*`。
 
+然后设置后台管理令牌（Worker Secret，不要写进仓库）：
+
+```bash
+cd worker
+npx wrangler secret put ADMIN_TOKEN
+cd ..
+```
+
 > 注意：不要给站点域名配置 Worker 自定义域（`custom_domain: true`）或整站路由，否则静态页面会被 Worker 接管而无法访问；只需要上面两条带路径的 Route。静态页面由 Cloudflare 正常回源 GitHub Pages。
 
 ### 3. 配置 Cloudflare DNS
@@ -153,7 +166,20 @@ npm run worker:deploy
 3. push 到 `main` 会自动触发仓库里的 `Deploy Pages` 工作流，把 `site/dist` 发布到 GitHub Pages；Cloudflare 会把静态页面回源到 GitHub Pages，并把同域的 `/api/*` 与 `/go/*` 交给 Worker。
 4. Cloudflare 侧建议 SSL/TLS 模式设为 **Full (strict)**。
 
-### 4. 验证部署
+### 4. 初始化站点信息（后台管理）
+
+部署完成并且首次 `Deploy Pages` 工作流成功后，访问 `https://blog.example.com/admin.html`，输入 `ADMIN_TOKEN` 管理令牌，填写站点标题、描述、作者、站点地址并保存。保存后配置写入 KV，`GET /api/v1/site` 会返回它，站点页面加载时会读取并渲染这些身份信息；静态 HTML、RSS、sitemap 也会在下次构建时从 Worker 接口读取并烘焙进去。
+
+也可以直接调用接口：
+
+```bash
+curl -X PUT https://blog.example.com/api/v1/admin/site \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"<站点标题>","description":"<站点描述>","author":"<作者>","url":"https://blog.example.com"}'
+```
+
+### 5. 验证部署
 
 ```bash
 # Worker 健康检查（应返回 200 JSON：{ "ok": true, ... }）
@@ -177,7 +203,7 @@ curl -I https://blog.example.com/
 gh repo sync <your-github-username>/futurvo-blog --source <template-owner>/futurvo-blog
 ```
 
-- 如果 fork 里已经写了自己的文章，或改过站点配置（`site/public/CNAME`、`site/src/config.ts`、`site/astro.config.mjs`、`site/public/robots.txt`），同步时这些文件可能冲突：保留自己的域名配置，合并模板的其他改动即可。
+- 如果 fork 里已经写了自己的文章，或改过 `site/public/CNAME`，同步时这些文件可能冲突：保留自己的域名配置，合并模板的其他改动即可。站点标题/描述/作者/地址已存 KV，不涉及文件冲突。
 - 本地同步：`git remote add upstream <模板仓库地址>` 后执行 `git fetch upstream && git merge upstream/main`。
 
 ## 配置项一览
@@ -189,11 +215,13 @@ gh repo sync <your-github-username>/futurvo-blog --source <template-owner>/futur
 | `DB` | D1 binding | `DB` | 代码里固定使用 `env.DB`，不要改 |
 | `database_name` | D1 | `futurvo-blog-views-db` | D1 数据库名称 |
 | `database_id` | D1 | `YOUR_D1_DATABASE_ID` | `wrangler d1 create` 输出 |
+| `kv_namespaces[0].id` | KV | `YOUR_KV_NAMESPACE_ID` | `wrangler kv namespace create SITE_KV` 输出的 id；`binding` 保持 `SITE_KV`（代码里用 `env.SITE_KV`） |
 | `routes[].pattern` | Route | `blog.example.com/api/*`、`blog.example.com/go/*` | 只接管这两个路径前缀 |
 | `routes[].zone_name` | Route | `example.com` | 站点域名所在的 Cloudflare zone |
 | `vars.ALLOWED_ORIGINS` | Worker 环境变量 | `https://blog.example.com,http://localhost:4321,http://127.0.0.1:4321` | 允许的请求 `Origin`，逗号分隔；不在列表中的跨域 API 请求返回 403 `ORIGIN_NOT_ALLOWED`；不带 Origin 的请求（curl）允许 |
+| `ADMIN_TOKEN` | Worker Secret | 不写在仓库里 | 后台管理接口的 Bearer 令牌，用 `npx wrangler secret put ADMIN_TOKEN` 设置；后台页 `/admin.html` 输入的令牌即此值 |
 
-Worker 没有需要保密的 API Key；如果以后添加密钥，用 `npx wrangler secret put <NAME>` 设置，不要写进 `wrangler.jsonc` 或代码。
+Worker 的 `ADMIN_TOKEN` 属于敏感信息，只能通过 Worker Secret 或本地 gitignore 的 `.dev.vars` 配置，不要写进 `wrangler.jsonc` 或代码。
 
 ### 可选环境变量
 
@@ -203,6 +231,8 @@ Worker 没有需要保密的 API Key；如果以后添加密钥，用 `npx wrang
 | `PUBLIC_PAGE_SIZE` | 可选 | `10` | 首页每页文章数 |
 | `PUBLIC_ARCHIVE_PAGE_SIZE` | 可选 | `10` | 归档每页文章数 |
 | `WORKER_ORIGIN` | 可选，仅 `npm run dev` | `http://127.0.0.1:8787` | Astro dev 的 `/api`、`/go` 代理目标；默认即 `http://127.0.0.1:8787` |
+| `SITE_INFO_API_BASE` | 可选，仅构建时 | `https://blog.example.com` | 构建时从这个地址的 `/api/v1/site` 读取站点信息并烘焙进静态 HTML、RSS、sitemap；`pages.yml` 会自动用 `site/public/CNAME` 设置 |
+| `SITE_INFO_JSON` | 可选，测试/本机构建 | `{"title":"Test","url":"https://example.com"}` | 直接注入站点信息 JSON，优先级高于 `SITE_INFO_API_BASE` |
 
 ## 本地开发
 
@@ -218,6 +248,12 @@ npm run dev
 - Astro dev：`http://localhost:4321`，并把 `/api`、`/go` 代理到本地 Worker
 
 前端页面始终使用同源相对路径，和线上完全一致，不需要设置 `PUBLIC_API_BASE`。按 Ctrl+C 会一起退出两个进程；端口可用 `WORKER_PORT`、`SITE_PORT` 覆盖。也可以分别执行 `npm run worker:dev` 和 `npm run dev:site`。
+
+本地后台管理需要一个管理令牌：在 `worker/.dev.vars`（已被 `.gitignore` 忽略）写入 `ADMIN_TOKEN=你的令牌`，然后打开 `http://localhost:4321/admin.html` 输入同一个令牌即可读写站点信息。站点信息存在本地 KV 中，未配置时页面标题等身份字段为空；也可以先在本地 KV 写入初始值（示例，值替换成你自己的）：
+
+```bash
+npx wrangler kv key put site:config '{"title":"...","description":"...","author":"...","url":"https://blog.example.com"}' --binding SITE_KV --local
+```
 
 ## 常用命令
 
@@ -337,6 +373,8 @@ pinned: false
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/health` | 健康检查，执行 D1 轻量查询；成功 200，D1 异常 503 |
+| GET | `/api/v1/site` | 读取站点信息 `{ title, description, author, url }`（存于 KV `site:config`，未配置时返回空字符串） |
+| PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要 `Authorization: Bearer <ADMIN_TOKEN>`；body 为 `{ title, description, author, url }` |
 | GET | `/api/v1/overview` | 批量查询 slug 阅读量，并返回热点排行与热门标签；首页一次请求拿到全部动态数据；不递增 |
 | GET | `/api/v1/tags` | 按标签阅读量返回热门标签，`?limit=8`（1–20） |
 | POST | `/api/v1/views` | 文章阅读量原子自增并累加标签阅读量；body `{ "slug": "...", "tags": ["标签1", "标签2"] }`（`tags` 可省略）；返回最新值、热点与热门标签 |
@@ -348,6 +386,7 @@ pinned: false
 
 通用约束：
 
+- 站点标题、描述、作者、站点地址来自 `GET /api/v1/site`（KV）：页面加载时由前端读取并渲染；构建时（`pages.yml` 自动用 `CNAME` 设置 `SITE_INFO_API_BASE`）也会读取并烘焙进静态 HTML、RSS、sitemap。
 - 首页只发一次 `GET /api/v1/overview?slugs=...&hot=10&tags=8`，响应里的 `views`、`hot`、`tags` 覆盖全部动态内容；文章页的 `POST /api/v1/views` 也会返回 `tags`。
 - 动态数据在浏览器本地按 60 秒 TTL 缓存（localStorage，请求失败时回退到过期缓存，写操作成功后清空缓存），并发重复请求会合并，刷新页面不会重复请求 API。
 - 标签阅读量来自 `POST /api/v1/views` 随文章传入的 `tags`；没有阅读数据的标签会回退为按文章数排序的「推荐标签」。
@@ -356,6 +395,7 @@ pinned: false
 - 错误响应统一为 `{ "error": { "code": "...", "message": "..." } }`。
 - Worker 不保存文章、不渲染 Markdown、不代理整站资源；`/go/<key>` 仅返回固定无脚本提示页。
 - 只保存累计点击量（`external` 为规范化后的 URL，`mapping` 为 key），不保存点击明细、IP、User-Agent、Referer、Cookie 或用户标识。
+- 后台管理页为 `/admin.html`（GitHub Pages 静态页），使用独立的后台 Console UI，不复用前台样式和脚本；管理令牌仅存于当前浏览器 `sessionStorage`。
 
 ## 测试
 

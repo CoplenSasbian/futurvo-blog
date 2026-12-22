@@ -165,3 +165,63 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+export interface SiteInfo {
+  title: string;
+  description: string;
+  author: string;
+  url: string;
+}
+
+export const EMPTY_SITE_INFO: SiteInfo = { title: '', description: '', author: '', url: '' };
+
+export function normalizeSiteUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (raw.length === 0 || raw.length > 2048) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  let href = parsed.href;
+  if (href.endsWith('/')) href = href.slice(0, -1);
+  return href;
+}
+
+export function parseStoredSiteInfo(raw: string | null): SiteInfo {
+  if (!raw) return { ...EMPTY_SITE_INFO };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ...EMPTY_SITE_INFO };
+  }
+  if (!isPlainObject(parsed)) return { ...EMPTY_SITE_INFO };
+  return {
+    title: typeof parsed.title === 'string' ? parsed.title : '',
+    description: typeof parsed.description === 'string' ? parsed.description : '',
+    author: typeof parsed.author === 'string' ? parsed.author : '',
+    url: typeof parsed.url === 'string' ? parsed.url : '',
+  };
+}
+
+export type SiteInfoInputResult =
+  | { ok: true; site: SiteInfo }
+  | { ok: false };
+
+export function validateSiteInfoInput(value: unknown): SiteInfoInputResult {
+  if (!isPlainObject(value)) return { ok: false };
+  const title = typeof value.title === 'string' ? value.title.trim() : '';
+  const description = typeof value.description === 'string' ? value.description.trim() : '';
+  const author = typeof value.author === 'string' ? value.author.trim() : '';
+  const url = normalizeSiteUrl(value.url);
+  if (title.length < 1 || title.length > 120) return { ok: false };
+  if (description.length > 300) return { ok: false };
+  if (author.length > 60) return { ok: false };
+  if (!url) return { ok: false };
+  return { ok: true, site: { title, description, author, url } };
+}

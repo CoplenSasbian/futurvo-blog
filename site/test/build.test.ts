@@ -7,6 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const astroBin = path.resolve(siteDir, '../node_modules/astro/bin/astro.mjs');
 
+const testSiteInfo = {
+  title: 'Test Title',
+  description: 'Test site description',
+  author: 'Test Author',
+  url: 'https://blog.example.com',
+};
+
 interface FixturePaths {
   root: string;
   postsDir: string;
@@ -188,6 +195,7 @@ function runAstroBuild(
       BLOG_CONTENT_DIR: fixture.postsDir,
       BLOG_CONTENT_IMAGES_DIR: fixture.imagesDir,
       BLOG_OUT_DIR: fixture.outDir,
+      SITE_INFO_JSON: JSON.stringify(testSiteInfo),
       ...extraEnv,
     },
   });
@@ -240,15 +248,13 @@ describe('static build output', () => {
     }
     expect(outputExists(fixture, 'page/draft-secret.html')).toBe(false);
     expect(readOutput(fixture, 'CNAME').trim()).toBe('blog.example.com');
-    expect(readOutput(fixture, 'robots.txt')).toContain('Sitemap: https://blog.example.com/sitemap.xml');
+    expect(readOutput(fixture, 'robots.txt')).toContain('User-agent: *');
+    expect(readOutput(fixture, 'robots.txt')).not.toContain('Sitemap');
   });
 
   it('writes manifest with published posts sorted by latest rules', () => {
     const manifest = JSON.parse(readOutput(fixture, 'data/posts.json'));
     expect(manifest.site).toEqual({
-      title: '蜉蝣',
-      description: 'Futurvo 的技术与项目记录',
-      url: 'https://blog.example.com',
       apiBase: '',
       hotLimit: 5,
     });
@@ -298,7 +304,7 @@ describe('static build output', () => {
 
   it('renders article metadata, reading placeholder, and sanitized markdown', () => {
     const html = readOutput(fixture, 'page/hello-world.html');
-    expect(html).toContain('<title>Hello World | 蜉蝣</title>');
+    expect(html).toContain('<title>Hello World | Test Title</title>');
     expect(html).toContain('<meta name="description" content="示例摘要"');
     expect(html).toContain('<link rel="canonical" href="https://blog.example.com/page/hello-world.html"');
     expect(html).toContain('<meta property="og:url" content="https://blog.example.com/page/hello-world.html"');

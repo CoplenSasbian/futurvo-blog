@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Resolve site info API base from CNAME
+        run: echo "SITE_INFO_API_BASE=https://$(tr -d '\r\n' < site/public/CNAME)" >> "$GITHUB_ENV"
+
       - name: Build
         run: npm run build
 

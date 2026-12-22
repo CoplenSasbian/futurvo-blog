@@ -1,13 +1,14 @@
 ---
 import '../styles/global.css';
 import { siteConfig } from '../config';
+import { getBuildSiteInfo } from '../lib/site-info';
 
 interface Props {
-  title: string;
+  title?: string;
   description?: string;
   canonicalPath?: string;
   ogType?: 'website' | 'article';
-  page: 'home' | 'article' | 'archive' | 'tags' | '404';
+  page: 'home' | 'article' | 'archive' | 'tags' | '404' | 'admin';
   slug?: string;
   noindex?: boolean;
   publishedTime?: string;
@@ -15,7 +16,7 @@ interface Props {
 
 const {
   title,
-  description = siteConfig.description,
+  description,
   canonicalPath,
   ogType = 'website',
   page,
@@ -24,10 +25,12 @@ const {
   publishedTime,
 } = Astro.props;
 
-const fullTitle = title === siteConfig.title ? title : `${title} | ${siteConfig.title}`;
-const canonicalUrl = canonicalPath
-  ? new URL(canonicalPath, siteConfig.url).href
-  : undefined;
+const siteInfo = await getBuildSiteInfo();
+const pageTitle = title ?? '';
+const fullTitle = pageTitle && siteInfo.title ? `${pageTitle} | ${siteInfo.title}` : pageTitle || siteInfo.title;
+const metaDescription = description ?? siteInfo.description;
+const canonicalUrl =
+  canonicalPath && siteInfo.url ? new URL(canonicalPath, siteInfo.url).href : undefined;
 ---
 
 <!doctype html>
@@ -36,21 +39,31 @@ const canonicalUrl = canonicalPath
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
-    <meta name="description" content={description} />
+    <meta
+      name="description"
+      content={metaDescription}
+      data-default-description={description === undefined ? 'true' : 'false'}
+    />
     <meta name="generator" content={Astro.generator} />
     {noindex && <meta name="robots" content="noindex" />}
-    {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
-    <meta property="og:site_name" content={siteConfig.title} />
+    {canonicalPath && <link rel="canonical" href={canonicalUrl ?? ''} data-canonical-link />}
+    <meta property="og:site_name" content={siteInfo.title} />
     <meta property="og:title" content={fullTitle} />
-    <meta property="og:description" content={description} />
+    <meta property="og:description" content={metaDescription} data-default-description={description === undefined ? 'true' : 'false'} />
     <meta property="og:type" content={ogType} />
-    {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
+    {canonicalPath && <meta property="og:url" content={canonicalUrl ?? ''} />}
     {publishedTime && <meta property="article:published_time" content={publishedTime} />}
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content={fullTitle} />
-    <meta name="twitter:description" content={description} />
+    <meta name="twitter:description" content={metaDescription} data-default-description={description === undefined ? 'true' : 'false'} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="alternate" type="application/rss+xml" title={siteConfig.title} href="/rss.xml" />
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title={siteInfo.title}
+      href="/rss.xml"
+      data-rss-link
+    />
     <slot name="head" />
   </head>
   <body
@@ -60,12 +73,14 @@ const canonicalUrl = canonicalPath
     data-latest-limit={String(siteConfig.latestLimit)}
     data-archive-page-size={String(siteConfig.archivePageSize)}
     data-page={page}
+    data-page-title={pageTitle}
+    data-canonical-path={canonicalPath ?? ''}
     data-slug={slug ?? ''}
   >
     <a class="skip-link" href="#main-content">跳到正文</a>
     <header class="site-header">
       <div class="site-header-inner">
-        <a class="site-title" href="/">{siteConfig.title}</a>
+        <a class="site-title" href="/" data-site-title>{siteInfo.title}</a>
         <nav class="site-nav" aria-label="主导航">
           <a href="/" aria-current={page === 'home' ? 'page' : undefined}>首页</a>
           <a href="/archive.html" aria-current={page === 'archive' ? 'page' : undefined}>归档</a>
@@ -79,7 +94,7 @@ const canonicalUrl = canonicalPath
     </main>
     <footer class="site-footer">
       <div class="site-footer-inner">
-        <p>© {new Date().getFullYear()} {siteConfig.author} · 内容由 Git 管理，站点由 GitHub Pages 提供</p>
+        <p>© <span data-site-year>{new Date().getFullYear()}</span> <span data-site-author>{siteInfo.author}</span> · 内容由 Git 管理，站点由 GitHub Pages 提供</p>
       </div>
     </footer>
     <script>

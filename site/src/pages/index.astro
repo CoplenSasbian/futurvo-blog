@@ -11,12 +11,7 @@ const pagePosts = getPageItems(posts, 1, siteConfig.latestLimit);
 const recentPosts = posts.slice(0, 5);
 ---
 
-<BaseLayout
-  title={siteConfig.title}
-  description={siteConfig.description}
-  canonicalPath="/"
-  page="home"
->
+<BaseLayout canonicalPath="/" page="home">
   <HomeView
     posts={pagePosts}
     recentPosts={recentPosts}

@@ -2,7 +2,6 @@
 import { getEntry, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Sidebar from '../../components/Sidebar.astro';
-import { siteConfig } from '../../config';
 import { loadPublishedPosts } from '../../lib/posts';
 import { sortLatest, type Post } from '../../lib/core';
 
@@ -25,7 +24,6 @@ if (!entry) {
   throw new Error(`找不到文章内容: ${post.slug}`);
 }
 const { Content } = await render(entry);
-const canonicalUrl = new URL(`/page/${post.slug}.html`, siteConfig.url).href;
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'BlogPosting',
@@ -33,9 +31,6 @@ const jsonLd = JSON.stringify({
   description: post.summary,
   datePublished: post.date,
   dateModified: post.date,
-  author: { '@type': 'Person', name: siteConfig.author },
-  mainEntityOfPage: canonicalUrl,
-  url: canonicalUrl,
   keywords: post.tags.join(', '),
 }).replace(/</g, '\\u003c');
 ---

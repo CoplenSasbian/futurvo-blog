@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
-import { siteConfig } from '../config';
 import { sortByDateDesc } from '../lib/core';
 import { loadPublishedPosts } from '../lib/posts';
+import { getBuildSiteInfo } from '../lib/site-info';
 
 function escapeXml(value: string): string {
   return value
@@ -13,6 +13,8 @@ function escapeXml(value: string): string {
 }
 
 export const GET: APIRoute = async () => {
+  const siteInfo = await getBuildSiteInfo();
+  const baseUrl = siteInfo.url || 'https://example.invalid';
   const posts = sortByDateDesc(await loadPublishedPosts());
   const entries = [
     { path: '/', lastmod: undefined as string | undefined },
@@ -25,7 +27,7 @@ export const GET: APIRoute = async () => {
   ];
   const urls = entries
     .map((entry) => {
-      const loc = new URL(entry.path, siteConfig.url).href;
+      const loc = new URL(entry.path, baseUrl).href;
       const lastmod = entry.lastmod ? `\n    <lastmod>${escapeXml(entry.lastmod)}</lastmod>` : '';
       return `  <url>\n    <loc>${escapeXml(loc)}</loc>${lastmod}\n  </url>`;
     })

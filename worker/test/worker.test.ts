@@ -12,6 +12,7 @@ const allowedOrigin = 'https://blog.example.com';
 
 let mf: Miniflare;
 let db: D1Database;
+let kv: KVNamespace;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
@@ -37,8 +38,10 @@ async function createMiniflare(): Promise<{ mf: Miniflare; db: D1Database }> {
     script,
     compatibilityDate: '2026-12-01',
     d1Databases: ['DB'],
+    kvNamespaces: ['SITE_KV'],
     bindings: {
       ALLOWED_ORIGINS: `https://blog.example.com,http://localhost:4321,http://127.0.0.1:4321`,
+      ADMIN_TOKEN: 'test-admin-token',
     },
   });
   const instance = new Miniflare(options);
@@ -67,6 +70,7 @@ beforeAll(async () => {
   const created = await createMiniflare();
   mf = created.mf;
   db = created.db;
+  kv = await mf.getKVNamespace('SITE_KV');
   await applyMigrations();
 });
 
@@ -78,6 +82,7 @@ beforeEach(async () => {
   await db.prepare('DELETE FROM views').run();
   await db.prepare('DELETE FROM link_clicks').run();
   await db.prepare('DELETE FROM tag_views').run();
+  await kv.delete('site:config');
 });
 
 describe('health', () => {
@@ -350,6 +355,91 @@ describe('tag views /api/v1/tags', () => {
   });
 });
 
+describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
+  const validSite = {
+    title: 'My Blog',
+    description: 'A test blog',
+    author: 'Author',
+    url: 'https://blog.example.com/',
+  };
+  const putSite = (site: unknown, token = 'test-admin-token') =>
+    request('/api/v1/admin/site', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(site),
+    });
+
+  it('returns empty defaults before config is saved', async () => {
+    const res = await request('/api/v1/site');
+    expect(res.status).toBe(200);
+    expect((await jsonBody(res)).site).toEqual({ title: '', description: '', author: '', url: '' });
+
+    const wrongMethod = await request('/api/v1/site', { method: 'POST' });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('GET, OPTIONS');
+  });
+
+  it('requires admin bearer token and rejects invalid payloads', async () => {
+    const noAuth = await request('/api/v1/admin/site', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(validSite),
+    });
+    expect(noAuth.status).toBe(401);
+    expect((await jsonBody(noAuth)).error.code).toBe('UNAUTHORIZED');
+
+    const wrongToken = await putSite(validSite, 'wrong-token');
+    expect(wrongToken.status).toBe(401);
+
+    for (const bad of [
+      {},
+      { title: '', description: '', author: '', url: 'https://blog.example.com' },
+      { title: 'T', url: 'javascript:alert(1)' },
+      { title: 'T', description: 'x'.repeat(301), url: 'https://blog.example.com' },
+      { title: 'T', author: 'a'.repeat(61), url: 'https://blog.example.com' },
+      { title: 'T', url: 'https://blog.example.com/path?x=1' },
+    ]) {
+      const res = await putSite(bad);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_SITE_CONFIG');
+    }
+
+    const wrongMethod = await request('/api/v1/admin/site', {
+      headers: { Authorization: 'Bearer test-admin-token' },
+    });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('PUT, OPTIONS');
+    expect((await jsonBody(await request('/api/v1/site'))).site.title).toBe('');
+  });
+
+  it('saves normalized site info to KV and returns it publicly', async () => {
+    const saved = await putSite(validSite);
+    expect(saved.status).toBe(200);
+    const savedBody = await jsonBody(saved);
+    expect(savedBody.site).toEqual({
+      title: 'My Blog',
+      description: 'A test blog',
+      author: 'Author',
+      url: 'https://blog.example.com',
+    });
+    expect(typeof savedBody.savedAt).toBe('string');
+    expect(JSON.parse((await kv.get('site:config')) ?? 'null')).toEqual(savedBody.site);
+
+    expect((await jsonBody(await request('/api/v1/site'))).site).toEqual(savedBody.site);
+
+    const updated = await jsonBody(
+      await putSite({ title: '  New  ', description: ' ', author: '', url: 'https://example.org/sub/' }),
+    );
+    expect(updated.site).toEqual({
+      title: 'New',
+      description: '',
+      author: '',
+      url: 'https://example.org/sub',
+    });
+    expect((await jsonBody(await request('/api/v1/site'))).site.title).toBe('New');
+  });
+});
+
 describe('CORS and routing', () => {
   it('handles allowed and disallowed origins and preflight', async () => {
     const preflight = await request('/api/v1/views', {
@@ -358,8 +448,8 @@ describe('CORS and routing', () => {
     });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe(allowedOrigin);
-    expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS');
-    expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
+    expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, PUT, POST, OPTIONS');
+    expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, Authorization');
     expect(preflight.headers.get('Access-Control-Max-Age')).toBe('86400');
     expect(preflight.headers.get('Vary')).toContain('Origin');
 

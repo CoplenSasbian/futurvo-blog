@@ -1,8 +1,8 @@
 ---
 import type { Post } from '../lib/core';
-import { siteConfig } from '../config';
 import PostCard from './PostCard.astro';
 import Sidebar from './Sidebar.astro';
+import { getBuildSiteInfo } from '../lib/site-info';
 
 interface Props {
   posts: Post[];
@@ -12,14 +12,15 @@ interface Props {
 }
 
 const { posts, recentPosts, currentPage, totalPages } = Astro.props;
+const siteInfo = await getBuildSiteInfo();
 ---
 
 <div class="content-grid">
   <div class="content-main">
     {currentPage === 1 && (
       <section class="site-intro" aria-labelledby="site-intro-heading">
-        <h1 id="site-intro-heading">{siteConfig.title}</h1>
-        <p>{siteConfig.description}</p>
+        <h1 id="site-intro-heading" data-site-title>{siteInfo.title}</h1>
+        <p data-site-description>{siteInfo.description}</p>
       </section>
     )}
 

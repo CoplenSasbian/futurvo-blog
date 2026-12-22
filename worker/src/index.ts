@@ -4,6 +4,7 @@ import {
   isPlainObject,
   isValidSlug,
   normalizeExternalUrl,
+  parseStoredSiteInfo,
   parseAllowedOrigins,
   parseHotParam,
   parseSlugsParam,
@@ -11,15 +12,19 @@ import {
   parseTagsParam,
   parseTagsInput,
   validateLinkConfig,
+  validateSiteInfoInput,
 } from './validation';
 
 interface Env {
   DB: D1Database;
   ALLOWED_ORIGINS?: string;
+  SITE_KV?: KVNamespace;
+  ADMIN_TOKEN?: string;
 }
 
 const SERVICE_NAME = 'futurvo-blog-views';
 const SERVICE_VERSION = '1';
+const SITE_CONFIG_KEY = 'site:config';
 const DEFAULT_ALLOWED_ORIGINS = [
   'http://localhost:4321',
   'http://127.0.0.1:4321',
@@ -42,6 +47,8 @@ type ApiErrorCode =
   | 'INVALID_URL'
   | 'INVALID_TAGS'
   | 'INVALID_QUERY'
+  | 'UNAUTHORIZED'
+  | 'INVALID_SITE_CONFIG'
   | 'INVALID_JSON'
   | 'PAYLOAD_TOO_LARGE'
   | 'ORIGIN_NOT_ALLOWED'
@@ -55,6 +62,8 @@ const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_URL: 'url 格式不合法',
   INVALID_TAGS: 'tags 格式不合法',
   INVALID_QUERY: '查询参数不合法',
+  UNAUTHORIZED: '未授权：请检查管理令牌',
+  INVALID_SITE_CONFIG: '站点配置格式不合法',
   INVALID_JSON: '请求体不是合法 JSON',
   PAYLOAD_TOO_LARGE: '请求体过大',
   ORIGIN_NOT_ALLOWED: '来源不被允许',
@@ -115,8 +124,8 @@ function apiError(
 
 function preflightResponse(origin: string | null): Response {
   const headers = new Headers({
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -360,6 +369,70 @@ async function handleOverview(
   );
 }
 
+function timingSafeEqual(a: string, b: string): boolean {
+  const left = new TextEncoder().encode(a);
+  const right = new TextEncoder().encode(b);
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i += 1) diff |= left[i]! ^ right[i]!;
+  return diff === 0;
+}
+
+function isAdminAuthorized(request: Request, env: Env): boolean {
+  const expected = env.ADMIN_TOKEN?.trim();
+  if (!expected) return false;
+  const header = request.headers.get('Authorization') ?? '';
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match) return false;
+  return timingSafeEqual(match[1]!.trim(), expected);
+}
+
+async function handleSite(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return methodNotAllowed('GET, OPTIONS', origin, originAllowed);
+  }
+  if (!env.SITE_KV) return apiError('SERVICE_UNAVAILABLE', 503, origin, originAllowed);
+  const raw = await env.SITE_KV.get(SITE_CONFIG_KEY);
+  return apiJson(
+    { site: parseStoredSiteInfo(raw), generatedAt: new Date().toISOString() },
+    200,
+    origin,
+    originAllowed,
+  );
+}
+
+async function handleAdminSite(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'PUT') {
+    return methodNotAllowed('PUT, OPTIONS', origin, originAllowed);
+  }
+  if (!isAdminAuthorized(request, env)) {
+    return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  }
+  if (!env.SITE_KV) return apiError('SERVICE_UNAVAILABLE', 503, origin, originAllowed);
+  const body = await readJsonObjectBody(request);
+  if (!body.ok) {
+    if (body.code === 'PAYLOAD_TOO_LARGE') {
+      return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+    }
+    return apiError('INVALID_JSON', 400, origin, originAllowed);
+  }
+  const result = validateSiteInfoInput(body.value);
+  if (!result.ok) return apiError('INVALID_SITE_CONFIG', 400, origin, originAllowed);
+  const savedAt = new Date().toISOString();
+  await env.SITE_KV.put(SITE_CONFIG_KEY, JSON.stringify(result.site));
+  return apiJson({ site: result.site, savedAt }, 200, origin, originAllowed);
+}
+
 async function handleTags(
   request: Request,
   url: URL,
@@ -474,6 +547,10 @@ async function handleApi(
       return handleHealth(request, env, origin, originAllowed);
     case '/api/v1/overview':
       return handleOverview(request, url, env, origin, originAllowed);
+    case '/api/v1/site':
+      return handleSite(request, env, origin, originAllowed);
+    case '/api/v1/admin/site':
+      return handleAdminSite(request, env, origin, originAllowed);
     case '/api/v1/tags':
       return handleTags(request, url, env, origin, originAllowed);
     case '/api/v1/views':

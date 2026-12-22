@@ -142,9 +142,6 @@ export interface ManifestPost {
 }
 
 export interface ManifestSiteConfig {
-  title: string;
-  description: string;
-  url: string;
   apiBase: string;
   hotLimit: number;
 }
@@ -248,9 +245,6 @@ export function buildManifest(
   return {
     generatedAt,
     site: {
-      title: site.title,
-      description: site.description,
-      url: site.url,
       apiBase: site.apiBase,
       hotLimit: site.hotLimit,
     },

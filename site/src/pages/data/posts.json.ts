@@ -8,9 +8,6 @@ export const GET: APIRoute = async () => {
   const manifest = buildManifest(
     posts,
     {
-      title: siteConfig.title,
-      description: siteConfig.description,
-      url: siteConfig.url,
       apiBase: siteConfig.apiBase,
       hotLimit: siteConfig.hotLimit,
     },

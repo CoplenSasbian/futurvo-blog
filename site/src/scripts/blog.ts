@@ -2,6 +2,7 @@ export {};
 
 type HotItem = { slug: string; views: number };
 type TagItem = { name: string; views: number };
+type SiteInfo = { title: string; description: string; author: string; url: string };
 
 interface OverviewData {
   views: Record<string, number>;
@@ -93,6 +94,20 @@ function parsePostedViews(payload: unknown): { views: number; hot: HotItem[]; ta
   return { views: payload.views, hot, tags };
 }
 
+function parseSitePayload(payload: unknown): SiteInfo | null {
+  if (!isPlainObject(payload) || !isPlainObject(payload.site)) return null;
+  const site = payload.site;
+  if (
+    typeof site.title !== 'string' ||
+    typeof site.description !== 'string' ||
+    typeof site.author !== 'string' ||
+    typeof site.url !== 'string'
+  ) {
+    return null;
+  }
+  return { title: site.title, description: site.description, author: site.author, url: site.url };
+}
+
 function parseManifest(payload: unknown): Map<string, ManifestPost> | null {
   if (!isPlainObject(payload) || !Array.isArray(payload.posts)) return null;
   const map = new Map<string, ManifestPost>();
@@ -134,6 +149,7 @@ function main(): void {
   const archivePageSize = parsePositiveInt(body.dataset.archivePageSize, 10);
   const page = body.dataset.page ?? '';
   const articleSlug = body.dataset.slug ?? '';
+  let loadedSiteInfo: SiteInfo | null = null;
 
   async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<Response> {
     const controller = new AbortController();
@@ -230,6 +246,59 @@ function main(): void {
       return parseManifest(await response.json());
     } catch {
       return null;
+    }
+  }
+
+  function siteBaseUrl(): string {
+    const url = loadedSiteInfo?.url?.trim();
+    return (url || window.location.origin).replace(/\/+$/, '');
+  }
+
+  function desiredDocumentTitle(): string {
+    const pageTitle = document.body.dataset.pageTitle ?? '';
+    const siteTitle = loadedSiteInfo?.title ?? '';
+    if (pageTitle && siteTitle) return `${pageTitle} | ${siteTitle}`;
+    return pageTitle || siteTitle || 'Blog';
+  }
+
+  function applySiteInfo(): void {
+    const info = loadedSiteInfo;
+    if (!info) return;
+    const title = desiredDocumentTitle();
+    document.title = title;
+    document.querySelectorAll<HTMLElement>('[data-site-title]').forEach((element) => {
+      element.textContent = info.title;
+    });
+    document.querySelectorAll<HTMLElement>('[data-site-description]').forEach((element) => {
+      element.textContent = info.description;
+    });
+    document.querySelectorAll<HTMLElement>('[data-site-author]').forEach((element) => {
+      element.textContent = info.author;
+    });
+    document.querySelectorAll<HTMLMetaElement>('meta[data-default-description="true"]').forEach((element) => {
+      element.content = info.description;
+    });
+    const siteName = document.querySelector<HTMLMetaElement>('meta[property="og:site_name"]');
+    if (siteName) siteName.content = info.title;
+    document
+      .querySelectorAll<HTMLMetaElement>('meta[property="og:title"], meta[name="twitter:title"]')
+      .forEach((element) => {
+        element.content = title;
+      });
+    const rssLink = document.querySelector<HTMLLinkElement>('link[data-rss-link]');
+    if (rssLink) rssLink.title = info.title;
+    updatePageMeta();
+  }
+
+  async function initSiteInfo(): Promise<void> {
+    try {
+      const payload = await fetchApiJson('/api/v1/site');
+      const info = parseSitePayload(payload);
+      if (!info) return;
+      loadedSiteInfo = info;
+      applySiteInfo();
+    } catch {
+      // 站点信息接口不可用时保留构建期渲染值或占位符
     }
   }
 
@@ -483,9 +552,18 @@ function main(): void {
     return pageNumber <= 1 ? pathname : `${pathname}?page=${pageNumber}`;
   }
 
-  function updatePageMeta(currentPage: number): void {
-    if (currentPage <= 1) return;
-    const href = `${window.location.origin}${window.location.pathname}?page=${currentPage}`;
+  function updatePageMeta(): void {
+    const canonicalPath = document.body.dataset.canonicalPath ?? '';
+    if (!canonicalPath) return;
+    const rawPage = new URLSearchParams(window.location.search).get('page');
+    const pageNumber = rawPage && /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
+    const path = pageNumber > 1 ? `${canonicalPath}?page=${pageNumber}` : canonicalPath;
+    let href: string;
+    try {
+      href = new URL(path, `${siteBaseUrl()}/`).href;
+    } catch {
+      return;
+    }
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonical) canonical.href = href;
     const ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
@@ -727,7 +805,7 @@ function main(): void {
       currentPage = Math.min(currentPage, totalPages);
       if (currentPage > 1) renderHomeList(posts, currentPage);
       renderPagination('home', currentPage, totalPages);
-      updatePageMeta(currentPage);
+      updatePageMeta();
     }
 
     const elements = [...document.querySelectorAll<HTMLElement>('[data-view-count]')];
@@ -775,7 +853,7 @@ function main(): void {
     currentPage = Math.min(currentPage, totalPages);
     if (currentPage > 1) renderArchiveList(posts, currentPage);
     renderPagination('archive', currentPage, totalPages);
-    updatePageMeta(currentPage);
+    updatePageMeta();
   }
 
   async function initArticle(): Promise<void> {
@@ -851,6 +929,7 @@ function main(): void {
   } else if (page === 'archive') {
     void initArchive();
   }
+  void initSiteInfo();
 }
 
 if (document.readyState === 'loading') {

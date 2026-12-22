@@ -5,8 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const siteRoot = path.dirname(fileURLToPath(import.meta.url));
-const SITE_URL = 'https://blog.example.com';
-const SITE_HOST = new URL(SITE_URL).hostname.toLowerCase();
+// 站点域名来自 site/public/CNAME（GitHub Pages 自定义域配置），不在代码里写死。
+const CNAME_FILE = path.join(siteRoot, 'public', 'CNAME');
+const CNAME_HOST = fs.existsSync(CNAME_FILE)
+  ? fs.readFileSync(CNAME_FILE, 'utf8').trim().split(/\s+/)[0].toLowerCase()
+  : '';
+const SITE_HOST = CNAME_HOST || 'localhost';
+const SITE_URL = `https://${SITE_HOST}`;
 // 本地开发时把 /api 与 /go 代理到本地 Worker，保持与线上一致的同源相对路径。
 const DEV_WORKER_ORIGIN = (process.env.WORKER_ORIGIN?.trim() || 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

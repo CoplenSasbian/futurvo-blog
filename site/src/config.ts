@@ -7,10 +7,6 @@ function positiveInt(value: string | undefined, fallback: number): number {
 }
 
 export const siteConfig = {
-  title: '蜉蝣',
-  description: 'Futurvo 的技术与项目记录',
-  author: 'Futurvo',
-  url: 'https://blog.example.com',
   apiBase: rawApiBase.replace(/\/+$/, ''),
   latestLimit: positiveInt(import.meta.env.PUBLIC_PAGE_SIZE, 10),
   archivePageSize: positiveInt(import.meta.env.PUBLIC_ARCHIVE_PAGE_SIZE, 10),
