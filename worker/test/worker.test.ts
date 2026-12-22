@@ -532,6 +532,66 @@ describe('site config (KV) and admin console APIs', () => {
     expect((await jsonBody(res)).error.code).toBe('UNAUTHORIZED');
     expect(await kv.get(`admin:session:${fake}`)).toBeNull();
   });
+  it('lets admin read and set article and tag heat for fake data and logs stats_update', async () => {
+    const token = (await jsonBody(await login())).token;
+    const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+    const getStats = () => request('/api/v1/admin/stats', { headers: { Authorization: `Bearer ${token}` } });
+    const putStats = (body: unknown) =>
+      request('/api/v1/admin/stats', { method: 'PUT', headers: authHeaders, body: JSON.stringify(body) });
+
+    expect((await request('/api/v1/admin/stats')).status).toBe(401);
+    const initial = await jsonBody(await getStats());
+    expect(initial.views).toEqual({});
+    expect(initial.tags).toEqual({});
+
+    for (const nonObject of ['nope', []]) {
+      const res = await putStats(nonObject);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_JSON');
+    }
+    for (const bad of [
+      { views: { Bad_Slug: 5 } },
+      { views: { good: -1 } },
+      { views: { good: 1.5 } },
+      { views: { good: '5' } },
+      { tags: { '': 1 } },
+      { tags: { ['x'.repeat(31)]: 1 } },
+      { tags: { ok: -2 } },
+    ]) {
+      const res = await putStats(bad);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_STATS');
+    }
+
+    const saved = await jsonBody(
+      await putStats({ views: { welcome: 1200, 'deploy-guide': 800 }, tags: { 公告: 300, 教程: 150 } }),
+    );
+    expect(saved.views).toEqual({ welcome: 1200, 'deploy-guide': 800 });
+    expect(saved.tags).toEqual({ 公告: 300, 教程: 150 });
+    expect((await jsonBody(await getStats())).views).toEqual(saved.views);
+
+    const overview = await jsonBody(await request('/api/v1/overview?slugs=welcome,deploy-guide&hot=5&tags=5'));
+    expect(overview.views).toEqual({ welcome: 1200, 'deploy-guide': 800 });
+    expect(overview.hot).toEqual([
+      { slug: 'welcome', views: 1200 },
+      { slug: 'deploy-guide', views: 800 },
+    ]);
+    expect(overview.tags).toEqual([
+      { name: '公告', views: 300 },
+      { name: '教程', views: 150 },
+    ]);
+
+    const zeroed = await jsonBody(await putStats({ views: { welcome: 0 }, tags: { 教程: 0 } }));
+    expect(zeroed.views).toEqual({ 'deploy-guide': 800 });
+    expect(zeroed.tags).toEqual({ 公告: 300 });
+
+    const logs = await jsonBody(await getLogs(token));
+    const statLogs = logs.logs.filter((entry: { action: string }) => entry.action === 'stats_update');
+    expect(statLogs.length).toBe(2);
+    expect(statLogs[0].detail).toContain('文章热度：welcome=0');
+    expect(statLogs[1].detail).toContain('文章热度：welcome=1200');
+    expect(statLogs[1].detail).toContain('标签热度');
+  });
 });
 
 describe('CORS and routing', () => {

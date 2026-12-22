@@ -1,9 +1,10 @@
 export {};
 
-type AdminView = 'site' | 'logs';
+type AdminView = 'site' | 'stats' | 'logs';
 interface SiteInfo { title: string; description: string; author: string; url: string; }
 interface AdminLog { id: number; action: string; ip: string; country: string; region: string; city: string; colo: string; timezone: string; userAgent: string; detail: string; createdAt: string; }
 interface StoredSession { token: string; expiresAt: string; }
+interface ManifestPost { slug: string; title: string; tags: string[]; }
 
 const SESSION_KEY = 'futurvo-blog:admin-session';
 const ACTION_LABELS: Record<string, string> = {
@@ -11,6 +12,7 @@ const ACTION_LABELS: Record<string, string> = {
   login_failed: '登录失败',
   logout: '退出登录',
   site_update: '修改站点信息',
+  stats_update: '修改热度数据',
 };
 
 function $(id: string): HTMLElement {
@@ -42,6 +44,32 @@ function initAdmin(): void {
   const navButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-admin-view]')];
   const viewSite = $('view-site');
   const viewLogs = $('view-logs');
+  const viewStats = $('view-stats');
+  const statsSave = $('stats-save') as HTMLButtonElement;
+  const statsRandom = $('stats-random') as HTMLButtonElement;
+  const statsReload = $('stats-reload') as HTMLButtonElement;
+  const statsStatus = $('stats-status');
+  const statsViewsBody = $('stats-views-body') as HTMLTableSectionElement;
+  const statsTagsBody = $('stats-tags-body') as HTMLTableSectionElement;
+  const statsArticleSearch = $('stats-article-search') as HTMLInputElement;
+  const statsArticleTag = $('stats-article-tag') as HTMLSelectElement;
+  const statsArticlesSummary = $('stats-articles-summary');
+  const statsArticlesPageEl = $('stats-articles-page');
+  const statsArticlesPrev = $('stats-articles-prev') as HTMLButtonElement;
+  const statsArticlesNext = $('stats-articles-next') as HTMLButtonElement;
+  const statsTagSearch = $('stats-tag-search') as HTMLInputElement;
+  const statsTagsSummary = $('stats-tags-summary');
+  const statsTagsPageEl = $('stats-tags-page');
+  const statsTagsPrev = $('stats-tags-prev') as HTMLButtonElement;
+  const statsTagsNext = $('stats-tags-next') as HTMLButtonElement;
+  const STATS_PAGE_SIZE = 10;
+  let statsViews: Record<string, number> = {};
+  let statsTags: Record<string, number> = {};
+  let manifestPosts: ManifestPost[] | null = null;
+  let statsViewValues: Record<string, string> = {};
+  let statsTagValues: Record<string, string> = {};
+  let statsArticlesPage = 1;
+  let statsTagsPage = 1;
 
   let currentToken = '';
   let currentView: AdminView = 'site';
@@ -221,11 +249,284 @@ function initAdmin(): void {
       else button.removeAttribute('aria-current');
     }
     viewSite.hidden = view !== 'site';
+    viewStats.hidden = view !== 'stats';
     viewLogs.hidden = view !== 'logs';
-    document.title = view === 'logs' ? '操作日志 · 站点后台' : '站点信息 · 站点后台';
+    const titles: Record<AdminView, string> = { site: '站点信息', stats: '热度管理', logs: '操作日志' };
+    document.title = `${titles[view]} · 站点后台`;
     if (view === 'logs') void loadLogs();
+    if (view === 'stats') void loadStats();
   }
 
+  function toCountMap(value: unknown): Record<string, number> {
+    const result: Record<string, number> = {};
+    if (typeof value !== 'object' || value === null) return result;
+    for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0) result[key] = raw;
+    }
+    return result;
+  }
+
+  async function loadManifestPosts(): Promise<ManifestPost[]> {
+    if (manifestPosts) return manifestPosts;
+    const response = await fetch('/data/posts.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload: unknown = await response.json();
+    const posts = (payload as { posts?: unknown } | null)?.posts;
+    if (!Array.isArray(posts)) throw new Error('manifest 格式不正确');
+    const list: ManifestPost[] = [];
+    for (const item of posts) {
+      if (typeof item !== 'object' || item === null) continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.slug !== 'string' || typeof record.title !== 'string') continue;
+      const tags = Array.isArray(record.tags)
+        ? record.tags.filter((tag): tag is string => typeof tag === 'string')
+        : [];
+      list.push({ slug: record.slug, title: record.title, tags });
+    }
+    manifestPosts = list;
+    return list;
+  }
+
+  function tagCountsMap(posts: ManifestPost[]): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const post of posts) {
+      for (const tag of post.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  function allTagNames(posts: ManifestPost[]): string[] {
+    const tagCounts = tagCountsMap(posts);
+    return [...new Set([...tagCounts.keys(), ...Object.keys(statsTags)])].sort(
+      (a, b) => (tagCounts.get(b) ?? 0) - (tagCounts.get(a) ?? 0) || a.localeCompare(b, 'zh-CN'),
+    );
+  }
+
+  function syncStatsValues(posts: ManifestPost[], viewsMap: Record<string, number>, tagsMap: Record<string, number>): void {
+    statsViewValues = {};
+    for (const post of posts) statsViewValues[post.slug] = String(viewsMap[post.slug] ?? 0);
+    statsTagValues = {};
+    for (const name of allTagNames(posts)) statsTagValues[name] = String(tagsMap[name] ?? 0);
+  }
+
+  function renderStats(posts: ManifestPost[]): void {
+    const tagCounts = tagCountsMap(posts);
+    const tagNames = allTagNames(posts);
+    for (const post of posts) {
+      if (!(post.slug in statsViewValues)) statsViewValues[post.slug] = String(statsViews[post.slug] ?? 0);
+    }
+    for (const name of tagNames) {
+      if (!(name in statsTagValues)) statsTagValues[name] = String(statsTags[name] ?? 0);
+    }
+
+    // 标签筛选下拉（文章列表用）
+    const previousTag = statsArticleTag.value;
+    statsArticleTag.replaceChildren();
+    const allOption = document.createElement('option');
+    allOption.value = '';
+    allOption.textContent = '全部标签';
+    statsArticleTag.append(allOption);
+    for (const name of [...tagCounts.keys()].sort((a, b) => a.localeCompare(b, 'zh-CN'))) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      statsArticleTag.append(option);
+    }
+    statsArticleTag.value = tagNames.includes(previousTag) ? previousTag : '';
+
+    // 文章热度：搜索 + 标签筛选 + 分页
+    const query = statsArticleSearch.value.trim().toLowerCase();
+    const selectedTag = statsArticleTag.value;
+    const filteredPosts = posts.filter((post) => {
+      if (selectedTag && !post.tags.includes(selectedTag)) return false;
+      if (!query) return true;
+      return post.title.toLowerCase().includes(query) || post.slug.toLowerCase().includes(query);
+    });
+    const totalArticlePages = Math.max(1, Math.ceil(filteredPosts.length / STATS_PAGE_SIZE));
+    statsArticlesPage = Math.min(Math.max(1, statsArticlesPage), totalArticlePages);
+    const articleSlice = filteredPosts.slice(
+      (statsArticlesPage - 1) * STATS_PAGE_SIZE,
+      statsArticlesPage * STATS_PAGE_SIZE,
+    );
+    statsViewsBody.replaceChildren();
+    if (articleSlice.length === 0) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 4;
+      cell.className = 'a-stat-empty';
+      cell.textContent = '没有匹配的文章';
+      row.append(cell);
+      statsViewsBody.append(row);
+    } else {
+      for (const post of articleSlice) {
+        const row = document.createElement('tr');
+        const titleCell = document.createElement('td');
+        titleCell.textContent = post.title;
+        const slugCell = document.createElement('td');
+        const slug = document.createElement('span');
+        slug.className = 'a-stat-slug';
+        slug.textContent = post.slug;
+        slugCell.append(slug);
+        const tagsCell = document.createElement('td');
+        const tagsWrap = document.createElement('div');
+        tagsWrap.className = 'a-stat-tags';
+        for (const tag of post.tags) {
+          const tagEl = document.createElement('span');
+          tagEl.className = 'a-stat-tag';
+          tagEl.textContent = tag;
+          tagsWrap.append(tagEl);
+        }
+        tagsCell.append(tagsWrap);
+        const viewsCell = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.max = '1000000000';
+        input.step = '1';
+        input.className = 'a-stat-input';
+        input.dataset.statSlug = post.slug;
+        input.value = statsViewValues[post.slug] ?? '0';
+        input.setAttribute('aria-label', `${post.title} 阅读量`);
+        viewsCell.append(input);
+        row.append(titleCell, slugCell, tagsCell, viewsCell);
+        statsViewsBody.append(row);
+      }
+    }
+    statsArticlesSummary.textContent = `共 ${filteredPosts.length} 篇`;
+    statsArticlesPageEl.textContent = `第 ${statsArticlesPage} / ${totalArticlePages} 页`;
+    statsArticlesPrev.disabled = statsArticlesPage <= 1;
+    statsArticlesNext.disabled = statsArticlesPage >= totalArticlePages;
+
+    // 标签热度：搜索 + 分页
+    const tagQuery = statsTagSearch.value.trim().toLowerCase();
+    const filteredTags = tagNames.filter((name) => !tagQuery || name.toLowerCase().includes(tagQuery));
+    const totalTagPages = Math.max(1, Math.ceil(filteredTags.length / STATS_PAGE_SIZE));
+    statsTagsPage = Math.min(Math.max(1, statsTagsPage), totalTagPages);
+    const tagSlice = filteredTags.slice((statsTagsPage - 1) * STATS_PAGE_SIZE, statsTagsPage * STATS_PAGE_SIZE);
+    statsTagsBody.replaceChildren();
+    if (tagSlice.length === 0) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 3;
+      cell.className = 'a-stat-empty';
+      cell.textContent = '没有匹配的标签';
+      row.append(cell);
+      statsTagsBody.append(row);
+    } else {
+      for (const name of tagSlice) {
+        const row = document.createElement('tr');
+        const nameCell = document.createElement('td');
+        const tagEl = document.createElement('span');
+        tagEl.className = 'a-stat-tag';
+        tagEl.textContent = name;
+        nameCell.append(tagEl);
+        const countCell = document.createElement('td');
+        const count = document.createElement('span');
+        count.className = 'a-stat-count';
+        count.textContent = `${tagCounts.get(name) ?? 0} 篇`;
+        countCell.append(count);
+        const viewsCell = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.max = '1000000000';
+        input.step = '1';
+        input.className = 'a-stat-input';
+        input.dataset.statTag = name;
+        input.value = statsTagValues[name] ?? '0';
+        input.setAttribute('aria-label', `${name} 热度值`);
+        viewsCell.append(input);
+        row.append(nameCell, countCell, viewsCell);
+        statsTagsBody.append(row);
+      }
+    }
+    statsTagsSummary.textContent = `共 ${filteredTags.length} 个标签`;
+    statsTagsPageEl.textContent = `第 ${statsTagsPage} / ${totalTagPages} 页`;
+    statsTagsPrev.disabled = statsTagsPage <= 1;
+    statsTagsNext.disabled = statsTagsPage >= totalTagPages;
+  }
+
+  async function loadStats(): Promise<void> {
+    if (!currentToken) return;
+    setMessage(statsStatus, '正在读取热度数据…');
+    try {
+      const [posts, response] = await Promise.all([loadManifestPosts(), adminFetch('/api/v1/admin/stats')]);
+      if (!response.ok) {
+        if (response.status !== 401) setMessage(statsStatus, `读取热度失败（HTTP ${response.status}）`, 'error');
+        return;
+      }
+      const payload = (await response.json()) as { views?: unknown; tags?: unknown };
+      statsViews = toCountMap(payload.views);
+      statsTags = toCountMap(payload.tags);
+      syncStatsValues(posts, statsViews, statsTags);
+      renderStats(posts);
+      setMessage(statsStatus, '');
+    } catch {
+      setMessage(statsStatus, '读取热度失败：网络或数据不可用', 'error');
+    }
+  }
+
+  function collectStatsPayload(): { views: Record<string, number>; tags: Record<string, number> } | null {
+    const views: Record<string, number> = {};
+    const tags: Record<string, number> = {};
+    for (const [slug, raw] of Object.entries(statsViewValues)) {
+      const value = Number(raw);
+      if (raw.trim() === '' || !Number.isInteger(value) || value < 0 || value > 1_000_000_000) return null;
+      views[slug] = value;
+    }
+    for (const [name, raw] of Object.entries(statsTagValues)) {
+      const value = Number(raw);
+      if (raw.trim() === '' || !Number.isInteger(value) || value < 0 || value > 1_000_000_000) return null;
+      tags[name] = value;
+    }
+    return { views, tags };
+  }
+
+  async function saveStats(): Promise<void> {
+    if (!currentToken) {
+      showLogin('请先登录', 'error');
+      return;
+    }
+    const payload = collectStatsPayload();
+    if (!payload) {
+      setMessage(statsStatus, '请输入 0 以上的整数热度值', 'error');
+      return;
+    }
+    setMessage(statsStatus, '正在保存…');
+    try {
+      const response = await adminFetch('/api/v1/admin/stats', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await response.json().catch(() => null)) as { views?: unknown; tags?: unknown; error?: { message?: string } } | null;
+      if (!response.ok) {
+        if (response.status !== 401) setMessage(statsStatus, `保存失败：${data?.error?.message ?? `HTTP ${response.status}`}`, 'error');
+        return;
+      }
+      const posts = manifestPosts ?? [];
+      statsViews = toCountMap(data?.views);
+      statsTags = toCountMap(data?.tags);
+      syncStatsValues(posts, statsViews, statsTags);
+      renderStats(posts);
+      clearApiCache();
+      setMessage(statsStatus, '已保存热度数据。前台刷新后即可看到新的热点文章与热门标签。', 'success');
+      void loadLogs();
+    } catch {
+      setMessage(statsStatus, '保存失败：网络或接口不可用', 'error');
+    }
+  }
+
+  function randomizeStats(): void {
+    for (const slug of Object.keys(statsViewValues)) {
+      statsViewValues[slug] = String(Math.floor(Math.random() * 2500) + 100);
+    }
+    for (const name of Object.keys(statsTagValues)) {
+      statsTagValues[name] = String(Math.floor(Math.random() * 800) + 30);
+    }
+    renderStats(manifestPosts ?? []);
+    setMessage(statsStatus, '已随机填充假数据（尚未保存），点击「保存热度数据」生效。');
+  }
   function showConsole(): void {
     loginView.hidden = true;
     consoleView.hidden = false;
@@ -321,8 +622,56 @@ function initAdmin(): void {
 
   siteReload.addEventListener('click', () => { void loadSite(); });
   logsRefresh.addEventListener('click', () => { void loadLogs(); });
+  statsReload.addEventListener('click', () => { void loadStats(); });
+  statsSave.addEventListener('click', () => { void saveStats(); });
+  statsRandom.addEventListener('click', randomizeStats);
+  statsArticleSearch.addEventListener('input', () => {
+    statsArticlesPage = 1;
+    renderStats(manifestPosts ?? []);
+  });
+  statsArticleTag.addEventListener('change', () => {
+    statsArticlesPage = 1;
+    renderStats(manifestPosts ?? []);
+  });
+  statsTagSearch.addEventListener('input', () => {
+    statsTagsPage = 1;
+    renderStats(manifestPosts ?? []);
+  });
+  statsArticlesPrev.addEventListener('click', () => {
+    if (statsArticlesPage > 1) {
+      statsArticlesPage -= 1;
+      renderStats(manifestPosts ?? []);
+    }
+  });
+  statsArticlesNext.addEventListener('click', () => {
+    statsArticlesPage += 1;
+    renderStats(manifestPosts ?? []);
+  });
+  statsTagsPrev.addEventListener('click', () => {
+    if (statsTagsPage > 1) {
+      statsTagsPage -= 1;
+      renderStats(manifestPosts ?? []);
+    }
+  });
+  statsTagsNext.addEventListener('click', () => {
+    statsTagsPage += 1;
+    renderStats(manifestPosts ?? []);
+  });
+  statsViewsBody.addEventListener('input', (event) => {
+    const input = event.target as HTMLInputElement;
+    const slug = input.dataset.statSlug;
+    if (slug) statsViewValues[slug] = input.value;
+  });
+  statsTagsBody.addEventListener('input', (event) => {
+    const input = event.target as HTMLInputElement;
+    const name = input.dataset.statTag;
+    if (name) statsTagValues[name] = input.value;
+  });
   for (const button of navButtons) {
-    button.addEventListener('click', () => switchView(button.dataset.adminView === 'logs' ? 'logs' : 'site'));
+    button.addEventListener('click', () => {
+      const view = button.dataset.adminView;
+      switchView(view === 'logs' ? 'logs' : view === 'stats' ? 'stats' : 'site');
+    });
   }
   logoutButton.addEventListener('click', () => {
     void (async () => {

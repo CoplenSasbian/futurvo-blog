@@ -14,6 +14,7 @@ import {
   parseTagsParam,
   parseTagsInput,
   validateLinkConfig,
+  validateAdminStatsInput,
   validateSiteInfoInput,
 } from './validation';
 
@@ -53,6 +54,7 @@ type ApiErrorCode =
   | 'INVALID_QUERY'
   | 'UNAUTHORIZED'
   | 'INVALID_SITE_CONFIG'
+  | 'INVALID_STATS'
   | 'INVALID_JSON'
   | 'PAYLOAD_TOO_LARGE'
   | 'ORIGIN_NOT_ALLOWED'
@@ -68,6 +70,7 @@ const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_QUERY: '查询参数不合法',
   UNAUTHORIZED: '未授权：请检查管理令牌',
   INVALID_SITE_CONFIG: '站点配置格式不合法',
+  INVALID_STATS: '热度数据格式不合法',
   INVALID_JSON: '请求体不是合法 JSON',
   PAYLOAD_TOO_LARGE: '请求体过大',
   ORIGIN_NOT_ALLOWED: '来源不被允许',
@@ -245,6 +248,30 @@ async function readHotTags(
   return (result.results ?? [])
     .map((row) => ({ name: row.tag, views: Number(row.views) }))
     .filter((row) => Number.isInteger(row.views) && row.views > 0);
+}
+
+async function readAllViews(db: D1Database): Promise<Record<string, number>> {
+  const result = await db
+    .prepare('SELECT slug, views FROM views WHERE views > 0 ORDER BY slug ASC')
+    .all<{ slug: string; views: number }>();
+  const views: Record<string, number> = {};
+  for (const row of result.results ?? []) {
+    const count = Number(row.views);
+    if (Number.isInteger(count) && count > 0) views[row.slug] = count;
+  }
+  return views;
+}
+
+async function readAllTagViews(db: D1Database): Promise<Record<string, number>> {
+  const result = await db
+    .prepare('SELECT tag, views FROM tag_views WHERE views > 0 ORDER BY tag ASC')
+    .all<{ tag: string; views: number }>();
+  const tags: Record<string, number> = {};
+  for (const row of result.results ?? []) {
+    const count = Number(row.views);
+    if (Number.isInteger(count) && count > 0) tags[row.tag] = count;
+  }
+  return tags;
 }
 
 async function incrementView(
@@ -654,6 +681,63 @@ async function handleAdminSite(
   return apiJson({ site: result.site, savedAt }, 200, origin, originAllowed);
 }
 
+async function handleAdminStats(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'PUT') {
+    return methodNotAllowed('GET, PUT, OPTIONS', origin, originAllowed);
+  }
+  const session = await getAdminSession(request, env);
+  if (!session) {
+    return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  }
+  if (request.method === 'GET') {
+    const [views, tags] = await Promise.all([readAllViews(env.DB), readAllTagViews(env.DB)]);
+    return apiJson({ views, tags, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
+  }
+  const body = await readJsonObjectBody(request);
+  if (!body.ok) {
+    if (body.code === 'PAYLOAD_TOO_LARGE') {
+      return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+    }
+    return apiError('INVALID_JSON', 400, origin, originAllowed);
+  }
+  const result = validateAdminStatsInput(body.value);
+  if (!result.ok) return apiError('INVALID_STATS', 400, origin, originAllowed);
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  for (const item of result.stats.views) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO views (slug, views, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(slug) DO UPDATE SET views = excluded.views, updated_at = excluded.updated_at`,
+      ).bind(item.slug, item.views, now),
+    );
+  }
+  for (const item of result.stats.tags) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO tag_views (tag, views, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(tag) DO UPDATE SET views = excluded.views, updated_at = excluded.updated_at`,
+      ).bind(item.name, item.views, now),
+    );
+  }
+  if (statements.length > 0) await env.DB.batch(statements);
+  const detailParts: string[] = [];
+  if (result.stats.views.length > 0) {
+    detailParts.push(`文章热度：${result.stats.views.map((item) => `${item.slug}=${item.views}`).join('、')}`);
+  }
+  if (result.stats.tags.length > 0) {
+    detailParts.push(`标签热度：${result.stats.tags.map((item) => `${item.name}=${item.views}`).join('、')}`);
+  }
+  await writeAdminLog(env, request, 'stats_update', detailParts.join('；') || '保存热度数据');
+  const [views, tags] = await Promise.all([readAllViews(env.DB), readAllTagViews(env.DB)]);
+  return apiJson({ views, tags, savedAt: now }, 200, origin, originAllowed);
+}
+
 async function handleTags(
   request: Request,
   url: URL,
@@ -776,6 +860,8 @@ async function handleApi(
       return handleAdminLogout(request, env, origin, originAllowed);
     case '/api/v1/admin/logs':
       return handleAdminLogs(request, url, env, origin, originAllowed);
+    case '/api/v1/admin/stats':
+      return handleAdminStats(request, env, origin, originAllowed);
     case '/api/v1/admin/site':
       return handleAdminSite(request, env, origin, originAllowed);
     case '/api/v1/tags':

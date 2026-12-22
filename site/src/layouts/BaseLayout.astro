@@ -56,7 +56,7 @@ const canonicalUrl =
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={metaDescription} data-default-description={description === undefined ? 'true' : 'false'} />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <link
       rel="alternate"
       type="application/rss+xml"
@@ -80,7 +80,7 @@ const canonicalUrl =
     <a class="skip-link" href="#main-content">跳到正文</a>
     <header class="site-header">
       <div class="site-header-inner">
-        <a class="site-title" href="/" data-site-title>{siteInfo.title}</a>
+        <a class="site-title" href="/"><img class="site-title-logo" src="/logo.svg" alt="" width="28" height="28" /><span data-site-title>{siteInfo.title}</span></a>
         <nav class="site-nav" aria-label="主导航">
           <a href="/" aria-current={page === 'home' ? 'page' : undefined}>首页</a>
           <a href="/archive.html" aria-current={page === 'archive' ? 'page' : undefined}>归档</a>

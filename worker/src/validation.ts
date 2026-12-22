@@ -180,6 +180,62 @@ export function validateLinkConfig(input: unknown): LinkConfigResult {
   return { ok: true, config };
 }
 
+export interface AdminStatsInput {
+  views: Array<{ slug: string; views: number }>;
+  tags: Array<{ name: string; views: number }>;
+}
+
+const ADMIN_STATS_MAX_ENTRIES = 500;
+const ADMIN_STATS_MAX_VIEWS = 1_000_000_000;
+
+export function validateAdminStatsInput(
+  value: unknown,
+): { ok: true; stats: AdminStatsInput } | { ok: false } {
+  if (!isPlainObject(value)) return { ok: false };
+  const viewsRaw = value.views === undefined ? {} : value.views;
+  const tagsRaw = value.tags === undefined ? {} : value.tags;
+  if (!isPlainObject(viewsRaw) || !isPlainObject(tagsRaw)) return { ok: false };
+  const viewEntries = Object.entries(viewsRaw);
+  const tagEntries = Object.entries(tagsRaw);
+  if (viewEntries.length > ADMIN_STATS_MAX_ENTRIES || tagEntries.length > ADMIN_STATS_MAX_ENTRIES) {
+    return { ok: false };
+  }
+  const views: Array<{ slug: string; views: number }> = [];
+  for (const [slug, count] of viewEntries) {
+    if (!isValidSlug(slug)) return { ok: false };
+    if (
+      typeof count !== 'number' ||
+      !Number.isInteger(count) ||
+      count < 0 ||
+      count > ADMIN_STATS_MAX_VIEWS
+    ) {
+      return { ok: false };
+    }
+    views.push({ slug, views: count });
+  }
+  const tagMap = new Map<string, number>();
+  for (const [rawName, count] of tagEntries) {
+    const name = rawName.trim();
+    if (name.length < 1 || name.length > 30 || hasControlChars(rawName)) return { ok: false };
+    if (
+      typeof count !== 'number' ||
+      !Number.isInteger(count) ||
+      count < 0 ||
+      count > ADMIN_STATS_MAX_VIEWS
+    ) {
+      return { ok: false };
+    }
+    tagMap.set(name, count);
+  }
+  return {
+    ok: true,
+    stats: {
+      views,
+      tags: [...tagMap.entries()].map(([name, count]) => ({ name, views: count })),
+    },
+  };
+}
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')

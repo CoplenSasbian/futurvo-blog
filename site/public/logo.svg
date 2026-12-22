@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="蜉蝣">
+  <defs>
+    <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="0.58" stop-color="#173a5e"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="logo-sun" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="0.55" stop-color="#fb923c"/>
+      <stop offset="1" stop-color="#fb7185"/>
+    </linearGradient>
+    <linearGradient id="logo-wing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#7dd3fc" stop-opacity="0.38"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#logo-bg)"/>
+  <circle cx="40" cy="27" r="10.5" fill="url(#logo-sun)" opacity="0.95"/>
+  <circle cx="40" cy="27" r="14" fill="none" stroke="#fde68a" stroke-opacity="0.25" stroke-width="1.2"/>
+  <path d="M31.5 33.5C24.5 28.5 17.5 20.5 12.5 11.5C21.5 14 28.5 20 32.5 28.5Z" fill="url(#logo-wing)" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M32.5 33.5C39.5 28.5 46.5 20.5 51.5 11.5C42.5 14 35.5 20 31.5 28.5Z" fill="url(#logo-wing)" fill-opacity="0.72" stroke="#ffffff" stroke-opacity="0.38" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M32 36.5C30 43.5 27 49.5 22 55" fill="none" stroke="#a5f3fc" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M32 36.5C34 43.5 37 49.5 42 55" fill="none" stroke="#a5f3fc" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.75"/>
+  <ellipse cx="32" cy="34" rx="2.6" ry="3.6" fill="#fef3c7"/>
+  <circle cx="15" cy="43" r="1.1" fill="#fde68a" fill-opacity="0.8"/>
+  <circle cx="51" cy="37" r="0.9" fill="#fde68a" fill-opacity="0.65"/>
+</svg>

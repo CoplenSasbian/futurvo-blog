@@ -29,7 +29,7 @@
 │  └─ images/                   文章图片，构建时复制到发布根 /images/
 ├─ site/
 │  ├─ astro.config.mjs          站点、Markdown 处理、图片复制、链接标记、生成 CNAME
-│  ├─ public/                   favicon 等静态文件
+│  ├─ public/                   logo.svg 等静态文件
 │  ├─ src/
 │  │  ├─ config.ts              站点与 API 配置（读取环境变量）
 │  │  ├─ content.config.ts      内容集合与 frontmatter 校验
