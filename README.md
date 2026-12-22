@@ -140,17 +140,16 @@ npm run worker:deploy
 
 > 注意：不要给站点域名配置 Worker 自定义域（`custom_domain: true`）或整站路由，否则静态页面会被 Worker 接管而无法访问；只需要上面两条带路径的 Route。静态页面由 Cloudflare 正常回源 GitHub Pages。
 
-### 3. 配置 GitHub Pages 与 DNS
+### 3. 配置 Cloudflare DNS
 
-1. 把代码 push 到 GitHub 的 `main` 分支。
-2. 仓库 **Settings → Pages → Source** 选择 **GitHub Actions**；自定义域填写 `blog.example.com`。
-3. 在 Cloudflare 的 DNS 中添加记录：
+1. 把代码 push 到 GitHub 的 `main` 分支。仓库保持公开；个人域名、账号和密钥都不要写进仓库配置。
+2. 在 Cloudflare 的 DNS 中添加记录：
    - 类型：`CNAME`
    - 名称：`blog`
    - 目标：`<your-github-username>.github.io`
    - 代理状态：**Proxied / 橙色云**（Worker Routes 只在代理状态下生效）
-4. 等 GitHub Pages 检测域名并签发 HTTPS 证书后，在 Pages 设置里开启 **Enforce HTTPS**；Cloudflare 侧建议 SSL/TLS 模式设为 **Full (strict)**。如果证书还没签发，可先把 DNS 临时设为 DNS only，等 Pages 显示 HTTPS 可用后再切回 Proxied。
-5. push 到 `main` 会自动触发 `Deploy Pages` 工作流，把 `site/dist` 部署到 GitHub Pages。
+3. push 到 `main` 会自动触发仓库里的 `Deploy Pages` 工作流，把 `site/dist` 发布到 GitHub Pages；Cloudflare 会把静态页面回源到 GitHub Pages，并把同域的 `/api/*` 与 `/go/*` 交给 Worker。
+4. Cloudflare 侧建议 SSL/TLS 模式设为 **Full (strict)**。
 
 ### 4. 验证部署
 
