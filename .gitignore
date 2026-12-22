@@ -1,0 +1,12 @@
+node_modules/
+dist/
+site/dist/
+site/.astro/
+.astro/
+.env
+.env.*
+coverage/
+.test-tmp-*
+*.log
+.DS_Store
+Thumbs.db

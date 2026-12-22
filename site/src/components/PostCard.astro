@@ -1,0 +1,43 @@
+---
+import type { Post } from '../lib/core';
+
+interface Props {
+  post: Post;
+}
+
+const { post } = Astro.props;
+---
+
+<article class:list={['post-card', { 'has-cover': Boolean(post.cover) }]} data-post-slug={post.slug}>
+  <div class="post-card-body">
+    <div class="post-card-header">
+      <h2 class="post-card-title">
+        <a href={`/page/${post.slug}.html`}>{post.title}</a>
+      </h2>
+      {post.pinned && <span class="badge">置顶</span>}
+    </div>
+    <p class="post-card-meta">
+      <time datetime={post.date}>{post.dateLabel}</time>
+      <span>· 阅读量 <span data-view-count={post.slug}>—</span></span>
+    </p>
+    <p class="post-card-summary">{post.summary}</p>
+    {post.tags.length > 0 && (
+      <ul class="post-card-tags" aria-label="标签">
+        {post.tags.map((tag) => (
+          <li><a class="tag" href="/tags.html">{tag}</a></li>
+        ))}
+      </ul>
+    )}
+  </div>
+  {post.cover && (
+    <div class="post-card-media">
+      <img
+        class="post-card-cover"
+        src={post.cover}
+        alt={`${post.title} 封面`}
+        loading="lazy"
+        decoding="async"
+      />
+    </div>
+  )}
+</article>

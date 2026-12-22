@@ -1,0 +1,172 @@
+import { defineConfig } from 'astro/config';
+import { unified } from '@astrojs/markdown-remark';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const siteRoot = path.dirname(fileURLToPath(import.meta.url));
+const SITE_URL = 'https://blog.futurvo.cc';
+const SITE_HOST = new URL(SITE_URL).hostname.toLowerCase();
+const KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const contentImagesDir = process.env.BLOG_CONTENT_IMAGES_DIR
+  ? path.resolve(process.env.BLOG_CONTENT_IMAGES_DIR)
+  : path.resolve(siteRoot, '../content/images');
+const outDir = process.env.BLOG_OUT_DIR
+  ? path.resolve(process.env.BLOG_OUT_DIR)
+  : path.resolve(siteRoot, 'dist');
+
+function classifyHref(href) {
+  if (typeof href !== 'string' || href.trim() === '') return 'ignore';
+  let url;
+  try {
+    url = new URL(href.trim(), SITE_URL);
+  } catch {
+    return 'ignore';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'ignore';
+  const host = url.hostname.toLowerCase();
+  const mappingMatch = /^\/go\/([^/]+)$/.exec(url.pathname);
+  if (
+    host === SITE_HOST &&
+    mappingMatch &&
+    mappingMatch[1].length <= 80 &&
+    KEY_PATTERN.test(mappingMatch[1])
+  ) {
+    return 'mapping';
+  }
+  if (host === SITE_HOST) return 'internal';
+  return 'external';
+}
+
+function remarkDisableHtml() {
+  return (tree) => {
+    const visit = (node) => {
+      if (!node || typeof node !== 'object' || !Array.isArray(node.children)) return;
+      for (let index = 0; index < node.children.length; index += 1) {
+        const child = node.children[index];
+        if (child && child.type === 'html' && typeof child.value === 'string') {
+          node.children[index] = { type: 'text', value: child.value };
+        } else {
+          visit(child);
+        }
+      }
+    };
+    visit(tree);
+  };
+}
+
+function rehypeAnnotateLinks() {
+  return (tree) => {
+    const visit = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'element' && node.tagName === 'h1') {
+        node.tagName = 'h2';
+      }
+      if (
+        node.type === 'element' &&
+        node.tagName === 'a' &&
+        node.properties &&
+        typeof node.properties.href === 'string'
+      ) {
+        const kind = classifyHref(node.properties.href);
+        if (kind === 'external' || kind === 'mapping') {
+          node.properties.rel = 'noopener noreferrer';
+          if (kind === 'mapping') {
+            node.properties['data-mapping-link'] = 'true';
+          } else {
+            node.properties['data-external-link'] = 'true';
+          }
+        }
+      }
+      if (Array.isArray(node.children)) {
+        for (const child of node.children) visit(child);
+      }
+    };
+    visit(tree);
+  };
+}
+
+function copyDirRecursive(source, destination) {
+  if (!fs.existsSync(source)) return;
+  fs.mkdirSync(destination, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const sourcePath = path.join(source, entry.name);
+    const destPath = path.join(destination, entry.name);
+    if (entry.isDirectory()) copyDirRecursive(sourcePath, destPath);
+    else if (entry.isFile()) fs.copyFileSync(sourcePath, destPath);
+  }
+}
+
+const MIME_TYPES = {
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
+};
+
+function devImagesMiddleware() {
+  return (req, res, next) => {
+    try {
+      const requestPath = decodeURIComponent((req.url ?? '').split('?')[0] ?? '');
+      const relative = requestPath.replace(/^\/+/, '');
+      const filePath = path.resolve(contentImagesDir, relative);
+      const baseWithSep = contentImagesDir.endsWith(path.sep)
+        ? contentImagesDir
+        : contentImagesDir + path.sep;
+      if (filePath !== contentImagesDir && !filePath.startsWith(baseWithSep)) {
+        next();
+        return;
+      }
+      if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        next();
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
+      fs.createReadStream(filePath).pipe(res);
+    } catch {
+      next();
+    }
+  };
+}
+
+function contentImagesIntegration() {
+  return {
+    name: 'futurvo-content-images',
+    hooks: {
+      'astro:build:done': ({ dir }) => {
+        const target = fileURLToPath(new URL('images/', dir));
+        copyDirRecursive(contentImagesDir, target);
+      },
+      'astro:server:setup': ({ server }) => {
+        server.middlewares.use('/images', devImagesMiddleware());
+      },
+    },
+  };
+}
+
+export default defineConfig({
+  site: SITE_URL,
+  output: 'static',
+  outDir,
+  build: {
+    format: 'file',
+    assets: 'assets',
+  },
+  trailingSlash: 'never',
+  markdown: {
+    processor: unified({
+      remarkPlugins: [remarkDisableHtml],
+      rehypePlugins: [rehypeAnnotateLinks],
+    }),
+    shikiConfig: {
+      theme: 'github-dark',
+    },
+  },
+  integrations: [contentImagesIntegration()],
+});

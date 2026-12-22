@@ -1,0 +1,40 @@
+---
+import type { Post } from '../lib/core';
+
+interface Props {
+  groups: Array<{ year: number; posts: Post[] }>;
+  totalPages: number;
+}
+
+const { groups, totalPages } = Astro.props;
+---
+
+<div class="archive-page">
+  <h1 class="section-heading">归档</h1>
+  <div data-archive-list>
+    {groups.length > 0 ? (
+      groups.map((group) => (
+        <section aria-labelledby={`archive-${group.year}`}>
+          <h2 id={`archive-${group.year}`} class="archive-year">{group.year} 年</h2>
+          <ul class="archive-list">
+            {group.posts.map((post) => (
+              <li class="archive-item">
+                <time class="archive-date" datetime={post.date}>{post.dateLabel}</time>
+                <a href={`/page/${post.slug}.html`}>{post.title}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    ) : (
+      <p class="empty-state">还没有文章。</p>
+    )}
+  </div>
+  <nav
+    class="pagination"
+    data-pagination="archive"
+    data-total-pages={String(totalPages)}
+    aria-label="分页"
+    hidden
+  ></nav>
+</div>

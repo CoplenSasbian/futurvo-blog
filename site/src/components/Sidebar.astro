@@ -1,0 +1,30 @@
+---
+import type { Post } from '../lib/core';
+import HotPosts from './HotPosts.astro';
+
+interface Props {
+  recentPosts: Post[];
+}
+
+const { recentPosts } = Astro.props;
+---
+
+<aside class="sidebar" aria-label="侧边栏">
+  <section class="sidebar-card" aria-labelledby="recent-posts-heading">
+    <h2 id="recent-posts-heading">最近文章</h2>
+    {recentPosts.length > 0 ? (
+      <ol class="sidebar-post-list">
+        {recentPosts.map((post) => (
+          <li>
+            <a href={`/page/${post.slug}.html`}>{post.title}</a>
+            <time datetime={post.date}>{post.dateLabel}</time>
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <p class="sidebar-empty">暂无文章</p>
+    )}
+  </section>
+
+  <HotPosts />
+</aside>

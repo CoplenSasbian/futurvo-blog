@@ -1,0 +1,46 @@
+---
+import type { Post } from '../lib/core';
+import { siteConfig } from '../config';
+import PostCard from './PostCard.astro';
+import Sidebar from './Sidebar.astro';
+
+interface Props {
+  posts: Post[];
+  recentPosts: Post[];
+  currentPage: number;
+  totalPages: number;
+}
+
+const { posts, recentPosts, currentPage, totalPages } = Astro.props;
+---
+
+<div class="content-grid">
+  <div class="content-main">
+    {currentPage === 1 && (
+      <section class="site-intro" aria-labelledby="site-intro-heading">
+        <h1 id="site-intro-heading">{siteConfig.title}</h1>
+        <p>{siteConfig.description}</p>
+      </section>
+    )}
+
+    <section aria-labelledby="latest-posts-heading">
+      <h2 id="latest-posts-heading" class="section-heading">最新文章</h2>
+      <div class="post-list" data-post-list>
+        {posts.length > 0 ? (
+          posts.map((post) => <PostCard post={post} />)
+        ) : (
+          <p class="empty-state">还没有文章。</p>
+        )}
+      </div>
+      <nav
+        class="pagination"
+        data-pagination="home"
+        data-total-pages={String(totalPages)}
+        aria-label="分页"
+        hidden
+      ></nav>
+    </section>
+  </div>
+
+  <Sidebar recentPosts={recentPosts} />
+</div>

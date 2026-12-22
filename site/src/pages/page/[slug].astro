@@ -1,0 +1,92 @@
+---
+import { getEntry, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Sidebar from '../../components/Sidebar.astro';
+import { siteConfig } from '../../config';
+import { loadPublishedPosts } from '../../lib/posts';
+import { sortLatest, type Post } from '../../lib/core';
+
+export async function getStaticPaths() {
+  const posts = await loadPublishedPosts();
+  return posts.map((post) => ({
+    params: { slug: post.slug },
+    props: { post },
+  }));
+}
+
+interface Props {
+  post: Post;
+}
+
+const { post } = Astro.props;
+const recentPosts = sortLatest(await loadPublishedPosts()).slice(0, 5);
+const entry = await getEntry('posts', post.slug);
+if (!entry) {
+  throw new Error(`找不到文章内容: ${post.slug}`);
+}
+const { Content } = await render(entry);
+const canonicalUrl = new URL(`/page/${post.slug}.html`, siteConfig.url).href;
+const jsonLd = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'BlogPosting',
+  headline: post.title,
+  description: post.summary,
+  datePublished: post.date,
+  dateModified: post.date,
+  author: { '@type': 'Person', name: siteConfig.author },
+  mainEntityOfPage: canonicalUrl,
+  url: canonicalUrl,
+  keywords: post.tags.join(', '),
+}).replace(/</g, '\\u003c');
+---
+
+<BaseLayout
+  title={post.title}
+  description={post.summary}
+  canonicalPath={`/page/${post.slug}.html`}
+  ogType="article"
+  page="article"
+  slug={post.slug}
+  publishedTime={post.date}
+>
+  <script slot="head" type="application/ld+json" set:html={jsonLd} />
+  <div class="content-grid">
+    <div class="content-main">
+      <article class="article">
+        <header class="article-header">
+          <h1>{post.title}</h1>
+          <div class="article-meta">
+            <time datetime={post.date}>{post.dateLabel}</time>
+            {post.pinned && <span class="badge">置顶</span>}
+            <span>阅读量 <span data-view-count={post.slug}>—</span></span>
+          </div>
+          {post.tags.length > 0 && (
+            <ul class="article-tags" aria-label="标签">
+              {post.tags.map((tag) => (
+                <li><a class="tag" href="/tags.html">{tag}</a></li>
+              ))}
+            </ul>
+          )}
+        </header>
+        {post.cover && (
+          <img
+            class="article-cover"
+            src={post.cover}
+            alt={`${post.title} 封面`}
+            loading="lazy"
+            decoding="async"
+          />
+        )}
+        <div class="article-content">
+          <Content />
+        </div>
+        <footer class="article-footer">
+          <a href="/">返回首页</a>
+          <a href="/archive.html">查看归档</a>
+        </footer>
+      </article>
+    </div>
+
+    <Sidebar recentPosts={recentPosts} />
+  </div>
+</BaseLayout>

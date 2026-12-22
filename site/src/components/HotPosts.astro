@@ -1,0 +1,13 @@
+---
+interface Props {
+  headingId?: string;
+}
+
+const { headingId = 'hot-posts-heading' } = Astro.props;
+---
+
+<section class="hot-posts" data-hot-section aria-labelledby={headingId}>
+  <h2 id={headingId}>热点文章</h2>
+  <p class="hot-status" data-hot-status>正在加载热点…</p>
+  <ol class="hot-list" data-hot-list hidden></ol>
+</section>

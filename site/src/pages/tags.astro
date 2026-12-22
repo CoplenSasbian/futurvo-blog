@@ -1,0 +1,26 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { groupByTag } from '../lib/core';
+import { loadPublishedPosts } from '../lib/posts';
+
+const posts = await loadPublishedPosts();
+const groups = groupByTag(posts);
+---
+
+<BaseLayout title="标签" canonicalPath="/tags.html" page="tags">
+  <h1 class="section-heading">标签</h1>
+  {groups.length > 0 ? (
+    groups.map((group, index) => (
+      <section class="tag-section" aria-labelledby={`tag-${index}`}>
+        <h2 id={`tag-${index}`}>{group.name}</h2>
+        <ul class="tag-post-list">
+          {group.posts.map((post) => (
+            <li><a href={`/page/${post.slug}.html`}>{post.title}</a></li>
+          ))}
+        </ul>
+      </section>
+    ))
+  ) : (
+    <p class="empty-state">还没有标签。</p>
+  )}
+</BaseLayout>

@@ -1,0 +1,26 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import HomeView from '../components/HomeView.astro';
+import { siteConfig } from '../config';
+import { getPageCount, getPageItems, sortLatest } from '../lib/core';
+import { loadPublishedPosts } from '../lib/posts';
+
+const posts = sortLatest(await loadPublishedPosts());
+const totalPages = getPageCount(posts.length, siteConfig.latestLimit);
+const pagePosts = getPageItems(posts, 1, siteConfig.latestLimit);
+const recentPosts = posts.slice(0, 5);
+---
+
+<BaseLayout
+  title={siteConfig.title}
+  description={siteConfig.description}
+  canonicalPath="/"
+  page="home"
+>
+  <HomeView
+    posts={pagePosts}
+    recentPosts={recentPosts}
+    currentPage={1}
+    totalPages={totalPages}
+  />
+</BaseLayout>
