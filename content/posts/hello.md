@@ -19,7 +19,7 @@ pinned: true
 ## 链接示例
 
 - [外部链接示例](https://example.com/)
-- [站内绝对链接示例](https://blog.futurvo.cc/archive.html)
+- [站内相对链接示例](/archive.html)
 - [邮件联系示例](mailto:hello@example.com)
 
 站外绝对链接点击时会先显示跳转提示，确认后才会离开本站。

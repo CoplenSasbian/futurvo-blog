@@ -1,0 +1,448 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { build } from 'esbuild';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { escapeHtml, validateLinkConfig } from '../src/validation';
+
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
+const workerDir = path.resolve(rootDir, '..');
+const allowedOrigin = 'https://blog.example.com';
+
+let mf: Miniflare;
+let db: D1Database;
+
+async function applyMigrations(): Promise<void> {
+  const migrationsDir = path.join(workerDir, 'migrations');
+  const files = ['0001_views.sql', '0002_link_clicks.sql'];
+  for (const file of files) {
+    const sql = await readFile(path.join(migrationsDir, file), 'utf8');
+    await db.prepare(sql.trim()).run();
+  }
+}
+
+async function createMiniflare(): Promise<{ mf: Miniflare; db: D1Database }> {
+  const result = await build({
+    entryPoints: [path.join(workerDir, 'src/index.ts')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+    platform: 'neutral',
+    target: 'es2022',
+  });
+  const script = result.outputFiles[0]!.text;
+  const options = convertV4MiniflareOptions({
+    modules: true,
+    script,
+    compatibilityDate: '2026-12-01',
+    d1Databases: ['DB'],
+    bindings: {
+      ALLOWED_ORIGINS: `https://blog.example.com,http://localhost:4321,http://127.0.0.1:4321`,
+    },
+  });
+  const instance = new Miniflare(options);
+  const database = await instance.getD1Database('DB');
+  return { mf: instance, db: database };
+}
+
+async function request(
+  pathname: string,
+  init: RequestInit & { origin?: string } = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (init.origin) headers.set('Origin', init.origin);
+  return mf.dispatchFetch(`http://localhost${pathname}`, {
+    redirect: 'manual',
+    ...init,
+    headers,
+  });
+}
+
+async function jsonBody(res: Response): Promise<Record<string, any>> {
+  return (await res.json()) as Record<string, any>;
+}
+
+beforeAll(async () => {
+  const created = await createMiniflare();
+  mf = created.mf;
+  db = created.db;
+  await applyMigrations();
+});
+
+afterAll(async () => {
+  await mf.dispose();
+});
+
+beforeEach(async () => {
+  await db.prepare('DELETE FROM views').run();
+  await db.prepare('DELETE FROM link_clicks').run();
+});
+
+describe('health', () => {
+  it('returns fixed fields and headers', async () => {
+    const res = await request('/api/v1/health');
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({
+      ok: true,
+      service: 'futurvo-blog-views',
+      version: '1',
+    });
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('Vary')).toContain('Origin');
+    expect(res.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+  });
+
+  it('rejects non-GET', async () => {
+    const res = await request('/api/v1/health', { method: 'POST' });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('Allow')).toContain('GET');
+    expect((await jsonBody(res)).error.code).toBe('METHOD_NOT_ALLOWED');
+  });
+});
+
+describe('GET /api/v1/overview', () => {
+  it('returns 0 for unknown slugs and {} for empty slugs', async () => {
+    const res = await request('/api/v1/overview?slugs=hello-world,missing-post');
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.views).toEqual({ 'hello-world': 0, 'missing-post': 0 });
+    expect(body.hot).toEqual([]);
+
+    const empty = await request('/api/v1/overview');
+    expect((await jsonBody(empty)).views).toEqual({});
+    const emptyString = await request('/api/v1/overview?slugs=');
+    expect((await jsonBody(emptyString)).views).toEqual({});
+  });
+
+  it('rejects invalid slugs, duplicate dedupe, and over 100 unique slugs', async () => {
+    const invalid = await request('/api/v1/overview?slugs=hello_world');
+    expect(invalid.status).toBe(400);
+    expect((await jsonBody(invalid)).error.code).toBe('INVALID_SLUG');
+
+    const many = Array.from({ length: 101 }, (_, i) => `post-${i}`).join(',');
+    const tooMany = await request(`/api/v1/overview?slugs=${many}`);
+    expect(tooMany.status).toBe(400);
+    expect((await jsonBody(tooMany)).error.code).toBe('INVALID_QUERY');
+
+    const duplicated = Array.from({ length: 101 }, (_, i) => `post-${i % 2}`).join(',');
+    const deduped = await request(`/api/v1/overview?slugs=${duplicated}`);
+    expect(deduped.status).toBe(200);
+  });
+
+  it('validates hot parameter', async () => {
+    for (const hot of ['0', '21', 'abc', '', '1.5', '-1']) {
+      const res = await request(`/api/v1/overview?hot=${encodeURIComponent(hot)}`);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_QUERY');
+    }
+  });
+});
+
+describe('POST /api/v1/views', () => {
+  const postView = (slug: string, query = '') =>
+    request(`/api/v1/views${query}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ slug, extra: true }),
+    });
+
+  it('increments atomically and returns matching overview data', async () => {
+    const first = await postView('hello-world');
+    expect(first.status).toBe(200);
+    const firstBody = await jsonBody(first);
+    expect(firstBody.slug).toBe('hello-world');
+    expect(firstBody.views).toBe(1);
+    expect(firstBody.hot).toEqual([{ slug: 'hello-world', views: 1 }]);
+
+    const second = await jsonBody(await postView('hello-world'));
+    expect(second.views).toBe(2);
+
+    const overview = await jsonBody(
+      await request('/api/v1/overview?slugs=hello-world&hot=10'),
+    );
+    expect(overview.views['hello-world']).toBe(2);
+    expect(overview.hot).toEqual([{ slug: 'hello-world', views: 2 }]);
+  });
+
+  it('orders hot by views desc then slug asc and respects limit', async () => {
+    for (const [slug, count] of [
+      ['charlie', 2],
+      ['alpha', 2],
+      ['bravo', 3],
+      ['delta', 1],
+    ] as const) {
+      for (let i = 0; i < count; i += 1) await postView(slug);
+    }
+    const res = await request('/api/v1/overview?hot=3');
+    const body = await jsonBody(res);
+    expect(body.hot).toEqual([
+      { slug: 'bravo', views: 3 },
+      { slug: 'alpha', views: 2 },
+      { slug: 'charlie', views: 2 },
+    ]);
+
+    const post = await jsonBody(await postView('delta', '?hot=2'));
+    expect(post.hot).toEqual([
+      { slug: 'bravo', views: 3 },
+      { slug: 'alpha', views: 2 },
+    ]);
+  });
+
+  it('does not lose increments under concurrency', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => postView('concurrent-post')),
+    );
+    expect(results.every((res) => res.status === 200)).toBe(true);
+    const views = results.map((res) => res);
+    const bodies = await Promise.all(views.map((res) => jsonBody(res)));
+    const max = Math.max(...bodies.map((b) => b.views));
+    const overview = await jsonBody(
+      await request('/api/v1/overview?slugs=concurrent-post'),
+    );
+    expect(max).toBe(12);
+    expect(overview.views['concurrent-post']).toBe(12);
+  });
+
+  it('validates content type, body shape, slug, and size', async () => {
+    const wrongType = await request('/api/v1/views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ slug: 'hello-world' }),
+    });
+    expect(wrongType.status).toBe(400);
+    expect((await jsonBody(wrongType)).error.code).toBe('INVALID_JSON');
+
+    for (const body of ['', '{bad', 'null', '[]', '"str"', '1']) {
+      const res = await request('/api/v1/views', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_JSON');
+    }
+
+    for (const payload of [{}, { slug: 1 }, { slug: 'Bad_Slug' }, { slug: 'a'.repeat(81) }]) {
+      const res = await request('/api/v1/views', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_SLUG');
+    }
+
+    const huge = await request('/api/v1/views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: 'hello-world', padding: 'x'.repeat(2500) }),
+    });
+    expect(huge.status).toBe(413);
+    expect((await jsonBody(huge)).error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const badHot = await request('/api/v1/views?hot=99', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: 'hello-world' }),
+    });
+    expect(badHot.status).toBe(400);
+    expect((await jsonBody(badHot)).error.code).toBe('INVALID_QUERY');
+  });
+});
+
+describe('CORS and routing', () => {
+  it('handles allowed and disallowed origins and preflight', async () => {
+    const preflight = await request('/api/v1/views', {
+      method: 'OPTIONS',
+      origin: allowedOrigin,
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe(allowedOrigin);
+    expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS');
+    expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
+    expect(preflight.headers.get('Access-Control-Max-Age')).toBe('86400');
+    expect(preflight.headers.get('Vary')).toContain('Origin');
+
+    for (const method of ['GET', 'POST', 'OPTIONS']) {
+      const res = await request('/api/v1/overview', { method, origin: 'https://evil.example' });
+      expect(res.status).toBe(403);
+      expect((await jsonBody(res)).error.code).toBe('ORIGIN_NOT_ALLOWED');
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    }
+
+    const allowed = await request('/api/v1/overview?slugs=hello', { origin: allowedOrigin });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(allowedOrigin);
+  });
+
+  it('returns 404/405 JSON for unknown routes and methods', async () => {
+    const unknown = await request('/api/v1/nope');
+    expect(unknown.status).toBe(404);
+    expect((await jsonBody(unknown)).error.code).toBe('NOT_FOUND');
+
+    const wrongMethod = await request('/api/v1/overview', { method: 'POST' });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('GET, OPTIONS');
+
+    const root = await request('/');
+    expect(root.status).toBe(404);
+    expect((await jsonBody(root)).error.code).toBe('NOT_FOUND');
+
+    const weirdMethod = await request('/', { method: 'DELETE' });
+    expect(weirdMethod.status).toBe(405);
+    expect((await jsonBody(weirdMethod)).error.code).toBe('METHOD_NOT_ALLOWED');
+  });
+});
+
+describe('mapping links /go/<key>', () => {
+  it('renders a prompt page without incrementing clicks', async () => {
+    const res = await request('/go/example-link');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    const html = await res.text();
+    expect(html).toContain('href="/go/example-link/confirm"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('https://example.com/');
+    expect(html).toContain('href="/"');
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('<iframe');
+
+    const stats = await jsonBody(await request('/api/v1/link-clicks'));
+    expect(stats.mapping).toEqual({});
+  });
+
+  it('increments mapping clicks on confirm and redirects to configured target', async () => {
+    const first = await request('/go/example-link/confirm');
+    expect(first.status).toBe(302);
+    expect(first.headers.get('Location')).toBe('https://example.com/');
+    expect(first.headers.get('Cache-Control')).toBe('no-store');
+    expect(first.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(first.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(first.headers.get('Access-Control-Allow-Origin')).toBeNull();
+
+    await request('/go/example-link/confirm?url=https://evil.example');
+    const stats = await jsonBody(await request('/api/v1/link-clicks'));
+    expect(stats.mapping).toEqual({ 'example-link': 2 });
+  });
+
+  it('returns 404 HTML for unknown or invalid keys and does not count', async () => {
+    for (const path of ['/go/unknown-key', '/go/unknown-key/confirm', '/go/Bad_Key', '/go/Bad_Key/confirm']) {
+      const res = await request(path);
+      expect(res.status).toBe(404);
+      expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+      const html = await res.text();
+      expect(html).toContain('链接不存在或已失效');
+      expect(html).not.toContain('<script');
+    }
+    const stats = await jsonBody(await request('/api/v1/link-clicks'));
+    expect(stats.mapping).toEqual({});
+  });
+
+  it('rejects non-GET methods on /go routes', async () => {
+    for (const path of ['/go/example-link', '/go/example-link/confirm']) {
+      const res = await request(path, { method: 'POST' });
+      expect(res.status).toBe(405);
+      expect(res.headers.get('Allow')).toBe('GET');
+    }
+  });
+});
+
+describe('link clicks API', () => {
+  const postClick = (url: unknown, init: RequestInit = {}) =>
+    request('/api/v1/link-clicks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      ...init,
+    });
+
+  it('increments external clicks atomically and normalizes URLs', async () => {
+    const first = await postClick('HTTPS://Example.COM:443/docs/path?q=1#section');
+    expect(first.status).toBe(200);
+    const firstBody = await jsonBody(first);
+    expect(firstBody.url).toBe('https://example.com/docs/path?q=1');
+    expect(firstBody.clicks).toBe(1);
+
+    const second = await jsonBody(await postClick('https://example.com/docs/path?q=1#other'));
+    expect(second.clicks).toBe(2);
+
+    const stats = await jsonBody(await request('/api/v1/link-clicks'));
+    expect(stats.external).toEqual({ 'https://example.com/docs/path?q=1': 2 });
+    expect(stats.mapping).toEqual({});
+  });
+
+  it('does not lose external click increments under concurrency', async () => {
+    await Promise.all(Array.from({ length: 10 }, () => postClick('https://example.com/concurrent')));
+    const stats = await jsonBody(await request('/api/v1/link-clicks'));
+    expect(stats.external['https://example.com/concurrent']).toBe(10);
+  });
+
+  it('validates external URLs and JSON bodies', async () => {
+    for (const bad of [undefined, 1, '', 'not-a-url', '/relative', '//example.com/path', 'javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com/', 'https://', 'https://example.com/\u0000']) {
+      const res = await postClick(bad);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_URL');
+    }
+
+    for (const raw of ['', '{bad', 'null', '[]', '"str"']) {
+      const res = await request('/api/v1/link-clicks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: raw,
+      });
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_JSON');
+    }
+  });
+
+  it('supports GET stats, methods, CORS, and unknown query params', async () => {
+    const empty = await jsonBody(await request('/api/v1/link-clicks?ignored=1'));
+    expect(empty.external).toEqual({});
+    expect(empty.mapping).toEqual({});
+
+    const wrongMethod = await request('/api/v1/link-clicks', { method: 'PUT' });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('GET, POST, OPTIONS');
+
+    const preflight = await request('/api/v1/link-clicks', {
+      method: 'OPTIONS',
+      origin: allowedOrigin,
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe(allowedOrigin);
+
+    const blocked = await request('/api/v1/link-clicks', {
+      origin: 'https://evil.example',
+    });
+    expect(blocked.status).toBe(403);
+    expect((await jsonBody(blocked)).error.code).toBe('ORIGIN_NOT_ALLOWED');
+  });
+});
+
+describe('validation helpers and migrations', () => {
+  it('validates links config targets and keys', () => {
+    expect(validateLinkConfig({ 'valid-key': 'https://example.com/' }).ok).toBe(true);
+    expect(validateLinkConfig({ 'Bad_Key': 'https://example.com/' }).ok).toBe(false);
+    expect(validateLinkConfig({ 'valid-key': 'javascript:alert(1)' }).ok).toBe(false);
+    expect(validateLinkConfig({ 'valid-key': '/relative' }).ok).toBe(false);
+    expect(validateLinkConfig({ 'valid-key': '//example.com/' }).ok).toBe(false);
+    expect(validateLinkConfig([]).ok).toBe(false);
+  });
+
+  it('escapes HTML', () => {
+    expect(escapeHtml(`<a href="x">&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
+  });
+
+  it('applies both migrations to an empty database', async () => {
+    const result = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('views', 'link_clicks') ORDER BY name")
+      .all<{ name: string }>();
+    expect((result.results ?? []).map((row) => row.name)).toEqual(['link_clicks', 'views']);
+  });
+});

@@ -1,0 +1,29 @@
+{
+  // 模板配置：把下面的示例值替换成你自己的域名、Zone 和 D1 信息后再部署。
+  // 说明见 README 的「部署」章节。
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "futurvo-blog-views",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-22",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "futurvo-blog-views-db",
+      "database_id": "YOUR_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "blog.example.com/api/*",
+      "zone_name": "example.com"
+    },
+    {
+      "pattern": "blog.example.com/go/*",
+      "zone_name": "example.com"
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://blog.example.com,http://localhost:4321,http://127.0.0.1:4321"
+  }
+}

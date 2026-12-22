@@ -4,14 +4,17 @@
   "version": "1.0.0",
   "type": "module",
   "workspaces": [
-    "site"
+    "site",
+    "worker"
   ],
   "scripts": {
     "dev": "npm run dev -w site",
     "build": "npm run build -w site",
     "preview": "npm run preview -w site",
-    "typecheck": "npm run typecheck -w site",
-    "test": "npm run test -w site"
+    "typecheck": "npm run typecheck -w site && npm run typecheck -w worker",
+    "test": "npm run test -w site && npm run test -w worker",
+    "worker:dev": "npm run dev -w worker",
+    "worker:deploy": "npm run deploy -w worker"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

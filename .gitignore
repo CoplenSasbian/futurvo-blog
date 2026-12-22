@@ -3,6 +3,10 @@ dist/
 site/dist/
 site/.astro/
 .astro/
+.wrangler/
+.dev.vars
+# 仅供维护者本机部署使用，不要提交真实域名 / D1 配置
+worker/wrangler.prod.jsonc
 .env
 .env.*
 coverage/

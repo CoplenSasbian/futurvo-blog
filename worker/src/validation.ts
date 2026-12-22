@@ -1,0 +1,127 @@
+export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function isValidSlug(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= 1 &&
+    value.length <= 80 &&
+    SLUG_PATTERN.test(value)
+  );
+}
+
+export function isValidKey(value: unknown): value is string {
+  return isValidSlug(value);
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function parseAllowedOrigins(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean);
+  }
+  if (typeof raw !== 'string') return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export type HotParamResult =
+  | { ok: true; value: number }
+  | { ok: false; code: 'INVALID_QUERY' };
+
+export function parseHotParam(params: URLSearchParams): HotParamResult {
+  const raw = params.get('hot');
+  if (raw === null) return { ok: true, value: 10 };
+  if (!/^\d+$/.test(raw)) return { ok: false, code: 'INVALID_QUERY' };
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 20) {
+    return { ok: false, code: 'INVALID_QUERY' };
+  }
+  return { ok: true, value };
+}
+
+export type SlugsParamResult =
+  | { ok: true; slugs: string[] }
+  | { ok: false; code: 'INVALID_SLUG' | 'INVALID_QUERY' };
+
+export function parseSlugsParam(params: URLSearchParams): SlugsParamResult {
+  const raw = params.get('slugs');
+  if (raw === null || raw.trim() === '') return { ok: true, slugs: [] };
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const item = part.trim();
+    if (item === '') continue;
+    if (!isValidSlug(item)) return { ok: false, code: 'INVALID_SLUG' };
+    seen.add(item);
+  }
+  if (seen.size > 100) return { ok: false, code: 'INVALID_QUERY' };
+  return { ok: true, slugs: [...seen] };
+}
+
+export type NormalizedUrlResult =
+  | { ok: true; url: string }
+  | { ok: false };
+
+function hasControlChars(value: string): boolean {
+  return /[\u0000-\u001f\u007f]/.test(value);
+}
+
+export function normalizeExternalUrl(value: unknown): NormalizedUrlResult {
+  if (typeof value !== 'string' || value.length === 0) return { ok: false };
+  if (hasControlChars(value)) return { ok: false };
+  let parsed: URL;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    return { ok: false };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { ok: false };
+  if (!parsed.hostname) return { ok: false };
+  parsed.hash = '';
+  return { ok: true, url: parsed.href };
+}
+
+export type LinkConfigResult =
+  | { ok: true; config: Record<string, string> }
+  | { ok: false; error: string };
+
+export function validateLinkConfig(input: unknown): LinkConfigResult {
+  if (!isPlainObject(input)) {
+    return { ok: false, error: 'link config must be an object' };
+  }
+  const config: Record<string, string> = {};
+  for (const [key, target] of Object.entries(input)) {
+    if (!isValidKey(key)) {
+      return { ok: false, error: `invalid link key: ${key}` };
+    }
+    if (typeof target !== 'string' || target.length === 0 || hasControlChars(target)) {
+      return { ok: false, error: `invalid target for key: ${key}` };
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(target);
+    } catch {
+      return { ok: false, error: `invalid target for key: ${key}` };
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, error: `invalid target protocol for key: ${key}` };
+    }
+    if (!parsed.hostname) {
+      return { ok: false, error: `invalid target host for key: ${key}` };
+    }
+    config[key] = parsed.href;
+  }
+  return { ok: true, config };
+}
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}

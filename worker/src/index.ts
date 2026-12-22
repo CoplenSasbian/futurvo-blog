@@ -1,0 +1,614 @@
+import linksRaw from './links.json';
+import {
+  escapeHtml,
+  isPlainObject,
+  isValidSlug,
+  normalizeExternalUrl,
+  parseAllowedOrigins,
+  parseHotParam,
+  parseSlugsParam,
+  validateLinkConfig,
+} from './validation';
+
+interface Env {
+  DB: D1Database;
+  ALLOWED_ORIGINS?: string;
+}
+
+const SERVICE_NAME = 'futurvo-blog-views';
+const SERVICE_VERSION = '1';
+const DEFAULT_ALLOWED_ORIGINS = [
+  'http://localhost:4321',
+  'http://127.0.0.1:4321',
+];
+const HOME_URL = '/';
+const MAX_BODY_BYTES = 2048;
+const HTML_SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy':
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+};
+
+const linksValidation = validateLinkConfig(linksRaw);
+const linksConfig = linksValidation.ok ? linksValidation.config : null;
+
+type ApiErrorCode =
+  | 'INVALID_SLUG'
+  | 'INVALID_URL'
+  | 'INVALID_QUERY'
+  | 'INVALID_JSON'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'ORIGIN_NOT_ALLOWED'
+  | 'METHOD_NOT_ALLOWED'
+  | 'NOT_FOUND'
+  | 'INTERNAL_ERROR'
+  | 'SERVICE_UNAVAILABLE';
+
+const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  INVALID_SLUG: 'slug 格式不合法',
+  INVALID_URL: 'url 格式不合法',
+  INVALID_QUERY: '查询参数不合法',
+  INVALID_JSON: '请求体不是合法 JSON',
+  PAYLOAD_TOO_LARGE: '请求体过大',
+  ORIGIN_NOT_ALLOWED: '来源不被允许',
+  METHOD_NOT_ALLOWED: '请求方法不被允许',
+  NOT_FOUND: '接口不存在',
+  INTERNAL_ERROR: '服务暂时不可用',
+  SERVICE_UNAVAILABLE: '服务暂时不可用',
+};
+
+function apiHeaders(
+  origin: string | null,
+  originAllowed: boolean,
+  extra?: Record<string, string>,
+): Headers {
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    Vary: 'Origin',
+  });
+  if (origin && originAllowed) {
+    headers.set('Access-Control-Allow-Origin', origin);
+  }
+  if (extra) {
+    for (const [name, value] of Object.entries(extra)) headers.set(name, value);
+  }
+  return headers;
+}
+
+function apiJson(
+  body: unknown,
+  status: number,
+  origin: string | null,
+  originAllowed: boolean,
+  extra?: Record<string, string>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: apiHeaders(origin, originAllowed, extra),
+  });
+}
+
+function apiError(
+  code: ApiErrorCode,
+  status: number,
+  origin: string | null,
+  originAllowed: boolean,
+  extra?: Record<string, string>,
+): Response {
+  return apiJson(
+    { error: { code, message: ERROR_MESSAGES[code] } },
+    status,
+    origin,
+    originAllowed,
+    extra,
+  );
+}
+
+function preflightResponse(origin: string | null): Response {
+  const headers = new Headers({
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    Vary: 'Origin',
+  });
+  if (origin) headers.set('Access-Control-Allow-Origin', origin);
+  return new Response(null, { status: 204, headers });
+}
+
+function methodNotAllowed(
+  allow: string,
+  origin: string | null,
+  originAllowed: boolean,
+): Response {
+  return apiError('METHOD_NOT_ALLOWED', 405, origin, originAllowed, { Allow: allow });
+}
+
+interface JsonBodyResult {
+  ok: boolean;
+  value?: Record<string, unknown>;
+  code?: 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE';
+}
+
+async function readJsonObjectBody(request: Request): Promise<JsonBodyResult> {
+  const contentLength = request.headers.get('Content-Length');
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      return { ok: false, code: 'PAYLOAD_TOO_LARGE' };
+    }
+  }
+
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await request.arrayBuffer();
+  } catch {
+    return { ok: false, code: 'INVALID_JSON' };
+  }
+  if (buffer.byteLength > MAX_BODY_BYTES) {
+    return { ok: false, code: 'PAYLOAD_TOO_LARGE' };
+  }
+
+  const contentType = request.headers.get('Content-Type');
+  if (!contentType) return { ok: false, code: 'INVALID_JSON' };
+  const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json') return { ok: false, code: 'INVALID_JSON' };
+  if (buffer.byteLength === 0) return { ok: false, code: 'INVALID_JSON' };
+
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return { ok: false, code: 'INVALID_JSON' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, code: 'INVALID_JSON' };
+  }
+  if (!isPlainObject(parsed)) return { ok: false, code: 'INVALID_JSON' };
+  return { ok: true, value: parsed };
+}
+
+async function readViewsForSlugs(
+  db: D1Database,
+  slugs: string[],
+): Promise<Record<string, number>> {
+  const views: Record<string, number> = {};
+  for (const slug of slugs) views[slug] = 0;
+  if (slugs.length === 0) return views;
+
+  const placeholders = slugs.map(() => '?').join(',');
+  const result = await db
+    .prepare(`SELECT slug, views FROM views WHERE slug IN (${placeholders})`)
+    .bind(...slugs)
+    .all<{ slug: string; views: number }>();
+  for (const row of result.results ?? []) {
+    const value = Number(row.views);
+    if (row.slug in views && Number.isInteger(value) && value >= 0) {
+      views[row.slug] = value;
+    }
+  }
+  return views;
+}
+
+async function readHotViews(
+  db: D1Database,
+  limit: number,
+): Promise<Array<{ slug: string; views: number }>> {
+  const result = await db
+    .prepare(
+      'SELECT slug, views FROM views WHERE views > 0 ORDER BY views DESC, slug ASC LIMIT ?',
+    )
+    .bind(limit)
+    .all<{ slug: string; views: number }>();
+  return (result.results ?? [])
+    .map((row) => ({ slug: row.slug, views: Number(row.views) }))
+    .filter((row) => Number.isInteger(row.views) && row.views > 0);
+}
+
+async function incrementView(
+  db: D1Database,
+  slug: string,
+  updatedAt: string,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `INSERT INTO views (slug, views, updated_at)
+       VALUES (?1, 1, ?2)
+       ON CONFLICT(slug) DO UPDATE SET
+         views = views + 1,
+         updated_at = excluded.updated_at
+       RETURNING views`,
+    )
+    .bind(slug, updatedAt)
+    .first<{ views: number }>();
+  if (!row) throw new Error('view increment returned no row');
+  return Number(row.views);
+}
+
+async function incrementLinkClick(
+  db: D1Database,
+  type: 'external' | 'mapping',
+  linkKey: string,
+  updatedAt: string,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `INSERT INTO link_clicks (type, link_key, clicks, updated_at)
+       VALUES (?1, ?2, 1, ?3)
+       ON CONFLICT(type, link_key) DO UPDATE SET
+         clicks = clicks + 1,
+         updated_at = excluded.updated_at
+       RETURNING clicks`,
+    )
+    .bind(type, linkKey, updatedAt)
+    .first<{ clicks: number }>();
+  if (!row) throw new Error('click increment returned no row');
+  return Number(row.clicks);
+}
+
+async function readLinkClicks(db: D1Database): Promise<{
+  external: Record<string, number>;
+  mapping: Record<string, number>;
+}> {
+  const external: Record<string, number> = {};
+  const mapping: Record<string, number> = {};
+  const result = await db
+    .prepare(
+      'SELECT type, link_key, clicks FROM link_clicks WHERE clicks > 0 ORDER BY type ASC, link_key ASC',
+    )
+    .all<{ type: string; link_key: string; clicks: number }>();
+  for (const row of result.results ?? []) {
+    const clicks = Number(row.clicks);
+    if (!Number.isInteger(clicks) || clicks <= 0) continue;
+    if (row.type === 'external') external[row.link_key] = clicks;
+    if (row.type === 'mapping') mapping[row.link_key] = clicks;
+  }
+  return { external, mapping };
+}
+
+async function handleHealth(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return methodNotAllowed('GET, OPTIONS', origin, originAllowed);
+  }
+  try {
+    await env.DB.prepare('SELECT 1').first();
+  } catch {
+    return apiError('SERVICE_UNAVAILABLE', 503, origin, originAllowed);
+  }
+  return apiJson(
+    { ok: true, service: SERVICE_NAME, version: SERVICE_VERSION },
+    200,
+    origin,
+    originAllowed,
+  );
+}
+
+async function handleOverview(
+  request: Request,
+  url: URL,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return methodNotAllowed('GET, OPTIONS', origin, originAllowed);
+  }
+  const slugsResult = parseSlugsParam(url.searchParams);
+  if (!slugsResult.ok) return apiError(slugsResult.code, 400, origin, originAllowed);
+  const hotResult = parseHotParam(url.searchParams);
+  if (!hotResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+
+  const views = await readViewsForSlugs(env.DB, slugsResult.slugs);
+  const hot = await readHotViews(env.DB, hotResult.value);
+  return apiJson(
+    { views, hot, generatedAt: new Date().toISOString() },
+    200,
+    origin,
+    originAllowed,
+  );
+}
+
+async function handleViews(
+  request: Request,
+  url: URL,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return methodNotAllowed('POST, OPTIONS', origin, originAllowed);
+  }
+  const hotResult = parseHotParam(url.searchParams);
+  if (!hotResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+
+  const body = await readJsonObjectBody(request);
+  if (!body.ok) {
+    if (body.code === 'PAYLOAD_TOO_LARGE') {
+      return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+    }
+    return apiError('INVALID_JSON', 400, origin, originAllowed);
+  }
+  const slug = body.value?.slug;
+  if (!isValidSlug(slug)) {
+    return apiError('INVALID_SLUG', 400, origin, originAllowed);
+  }
+
+  const now = new Date().toISOString();
+  const views = await incrementView(env.DB, slug, now);
+  const hot = await readHotViews(env.DB, hotResult.value);
+  return apiJson({ slug, views, hot, generatedAt: now }, 200, origin, originAllowed);
+}
+
+async function handleLinkClicks(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method === 'GET') {
+    const clicks = await readLinkClicks(env.DB);
+    return apiJson({ ...clicks, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
+  }
+  if (request.method === 'POST') {
+    const body = await readJsonObjectBody(request);
+    if (!body.ok) {
+      if (body.code === 'PAYLOAD_TOO_LARGE') {
+        return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+      }
+      return apiError('INVALID_JSON', 400, origin, originAllowed);
+    }
+    const normalized = normalizeExternalUrl(body.value?.url);
+    if (!normalized.ok) {
+      return apiError('INVALID_URL', 400, origin, originAllowed);
+    }
+    const now = new Date().toISOString();
+    const clicks = await incrementLinkClick(env.DB, 'external', normalized.url, now);
+    return apiJson(
+      { url: normalized.url, clicks, generatedAt: now },
+      200,
+      origin,
+      originAllowed,
+    );
+  }
+  return methodNotAllowed('GET, POST, OPTIONS', origin, originAllowed);
+}
+
+async function handleApi(
+  request: Request,
+  url: URL,
+  env: Env,
+): Promise<Response> {
+  const configuredOrigins = parseAllowedOrigins(env.ALLOWED_ORIGINS);
+  const allowedOrigins =
+    configuredOrigins.length > 0 ? configuredOrigins : DEFAULT_ALLOWED_ORIGINS;
+  const origin = request.headers.get('Origin');
+  const originAllowed = origin === null || allowedOrigins.includes(origin);
+
+  if (!originAllowed) {
+    return apiError('ORIGIN_NOT_ALLOWED', 403, null, false);
+  }
+  if (request.method === 'OPTIONS') {
+    return preflightResponse(origin);
+  }
+
+  switch (url.pathname) {
+    case '/api/v1/health':
+      return handleHealth(request, env, origin, originAllowed);
+    case '/api/v1/overview':
+      return handleOverview(request, url, env, origin, originAllowed);
+    case '/api/v1/views':
+      return handleViews(request, url, env, origin, originAllowed);
+    case '/api/v1/link-clicks':
+      return handleLinkClicks(request, env, origin, originAllowed);
+    default:
+      return apiError('NOT_FOUND', 404, origin, originAllowed);
+  }
+}
+
+function htmlPage(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(title)}</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; background: #f6f7f9; color: #1f2328; }
+main { width: min(100%, 640px); padding: 28px; border-radius: 12px; background: #fff; border: 1px solid #d0d7de; box-shadow: 0 8px 24px rgb(0 0 0 / 6%); }
+h1 { margin: 0 0 12px; font-size: 1.35rem; }
+p { margin: 0 0 16px; }
+.target { display: block; padding: 10px 12px; border-radius: 8px; background: #f0f2f5; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.92rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+a { color: #0969da; }
+.button { display: inline-block; padding: 8px 16px; border-radius: 8px; background: #0969da; color: #fff; text-decoration: none; }
+@media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } main { background: #161b22; border-color: #30363d; } .target { background: #21262d; } a { color: #58a6ff; } .button { background: #1f6feb; color: #fff; } }
+</style>
+</head>
+<body>
+<main>
+${body}
+</main>
+</body>
+</html>`;
+}
+
+function htmlResponse(
+  html: string,
+  status: number,
+  extraHeaders?: Record<string, string>,
+): Response {
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    ...HTML_SECURITY_HEADERS,
+  });
+  if (extraHeaders) {
+    for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  }
+  return new Response(html, { status, headers });
+}
+
+function goNotFoundResponse(): Response {
+  return htmlResponse(
+    htmlPage(
+      '链接不存在',
+      `<h1>链接不存在或已失效</h1>
+<p>这个映射链接未配置或已被移除。</p>
+<p><a href="${HOME_URL}">返回蜉蝣首页</a></p>`,
+    ),
+    404,
+  );
+}
+
+function goPromptResponse(key: string, target: string): Response {
+  const safeKey = encodeURIComponent(key);
+  return htmlResponse(
+    htmlPage(
+      '即将离开本站',
+      `<h1>即将离开蜉蝣</h1>
+<p>你即将前往以下外部链接：</p>
+<code class="target">${escapeHtml(target)}</code>
+<div class="actions">
+<a class="button" href="/go/${safeKey}/confirm" rel="noopener noreferrer">继续访问</a>
+<a href="${HOME_URL}">返回首页</a>
+</div>`,
+    ),
+    200,
+  );
+}
+
+function goServerErrorResponse(): Response {
+  return htmlResponse(
+    htmlPage(
+      '服务暂时不可用',
+      `<h1>服务暂时不可用</h1>
+<p>请稍后再试。</p>
+<p><a href="${HOME_URL}">返回蜉蝣首页</a></p>`,
+    ),
+    500,
+  );
+}
+
+async function handleGo(
+  request: Request,
+  url: URL,
+  env: Env,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return new Response('Method Not Allowed', {
+      status: 405,
+      headers: {
+        Allow: 'GET',
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  const promptMatch = /^\/go\/([^/]+)$/.exec(url.pathname);
+  const confirmMatch = /^\/go\/([^/]+)\/confirm$/.exec(url.pathname);
+  if (!promptMatch && !confirmMatch) return goNotFoundResponse();
+
+  let key: string;
+  try {
+    key = decodeURIComponent(promptMatch?.[1] ?? confirmMatch?.[1] ?? '');
+  } catch {
+    return goNotFoundResponse();
+  }
+  if (!isValidSlug(key)) return goNotFoundResponse();
+  if (!linksConfig) return goServerErrorResponse();
+  const target = linksConfig[key];
+  if (!target) return goNotFoundResponse();
+
+  if (confirmMatch) {
+    try {
+      await incrementLinkClick(env.DB, 'mapping', key, new Date().toISOString());
+    } catch {
+      // 统计失败不应阻塞跳转
+    }
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: target,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      },
+    });
+  }
+  return goPromptResponse(key, target);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith('/api/')) {
+        return await handleApi(request, url, env);
+      }
+      if (url.pathname.startsWith('/go/')) {
+        return await handleGo(request, url, env);
+      }
+
+      const method = request.method.toUpperCase();
+      if (!['GET', 'POST', 'OPTIONS'].includes(method)) {
+        return new Response(
+          JSON.stringify({ error: { code: 'METHOD_NOT_ALLOWED', message: ERROR_MESSAGES.METHOD_NOT_ALLOWED } }),
+          {
+            status: 405,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+              Vary: 'Origin',
+              Allow: 'GET, POST, OPTIONS',
+            },
+          },
+        );
+      }
+      return new Response(
+        JSON.stringify({ error: { code: 'NOT_FOUND', message: ERROR_MESSAGES.NOT_FOUND } }),
+        {
+          status: 404,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            Vary: 'Origin',
+          },
+        },
+      );
+    } catch {
+      if (url.pathname.startsWith('/go/')) return goServerErrorResponse();
+      return new Response(
+        JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: ERROR_MESSAGES.INTERNAL_ERROR } }),
+        {
+          status: 500,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            Vary: 'Origin',
+          },
+        },
+      );
+    }
+  },
+};
