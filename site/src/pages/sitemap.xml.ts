@@ -20,6 +20,7 @@ export const GET: APIRoute = async () => {
     { path: '/', lastmod: undefined as string | undefined },
     { path: '/archive.html', lastmod: undefined as string | undefined },
     { path: '/tags.html', lastmod: undefined as string | undefined },
+    { path: '/about.html', lastmod: undefined as string | undefined },
     ...posts.map((post) => ({
       path: `/page/${post.slug}.html`,
       lastmod: post.dateLabel as string | undefined,

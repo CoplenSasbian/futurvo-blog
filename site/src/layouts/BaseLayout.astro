@@ -8,7 +8,7 @@ interface Props {
   description?: string;
   canonicalPath?: string;
   ogType?: 'website' | 'article';
-  page: 'home' | 'article' | 'archive' | 'tags' | '404' | 'admin';
+  page: 'home' | 'article' | 'archive' | 'tags' | 'about' | '404' | 'admin';
   slug?: string;
   noindex?: boolean;
   publishedTime?: string;
@@ -85,7 +85,7 @@ const canonicalUrl =
           <a href="/" aria-current={page === 'home' ? 'page' : undefined}>首页</a>
           <a href="/archive.html" aria-current={page === 'archive' ? 'page' : undefined}>归档</a>
           <a href="/tags.html" aria-current={page === 'tags' ? 'page' : undefined}>标签</a>
-          <a href="/rss.xml">RSS</a>
+          <a href="/about.html" aria-current={page === 'about' ? 'page' : undefined}>关于</a>
         </nav>
       </div>
     </header>

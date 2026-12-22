@@ -1154,6 +1154,41 @@ a:hover {
 .article-pager-next { align-items: flex-end; text-align: right; }
 .article-pager-link.is-empty { visibility: hidden; pointer-events: none; }
 
+/* 标签页 */
+.tags-page { max-width: 1080px; }
+.tags-lead { margin: 12px 0 0; color: var(--muted-foreground); font-size: 0.875rem; }
+.tags-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 18px; }
+.tags-toolbar .filter-search { flex: 1 1 220px; max-width: 340px; }
+.tag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-items: stretch; }
+.tag-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 18px;
+  border: 1px solid var(--border); border-radius: calc(var(--radius) + 4px);
+  background: var(--card); color: var(--card-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.tag-card:hover { transform: translateY(-2px); box-shadow: 0 18px 34px -28px rgb(0 0 0 / 0.5); }
+.tag-card[hidden] { display: none; }
+.tag-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tag-card-head h2 { margin: 0; font-size: 1rem; font-weight: 650; letter-spacing: -0.01em; }
+.tag-card-head h2::before { content: '#'; margin-right: 2px; color: #818cf8; font-weight: 700; }
+.tag-card-count { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--muted-foreground); font-size: 0.7rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag-card-posts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tag-card-posts li { display: grid; gap: 1px; min-width: 0; }
+.tag-card-posts a { color: var(--foreground); font-size: 0.875rem; font-weight: 500; line-height: 1.45; text-decoration: none; }
+.tag-card-posts a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tag-card-posts time { color: var(--muted-foreground); font-size: 0.7rem; font-variant-numeric: tabular-nums; }
+.tag-card-foot { margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--border); }
+.tag-card-foot a { display: inline-flex; align-items: center; gap: 5px; color: var(--muted-foreground); font-size: 0.75rem; text-decoration: none; }
+.tag-card-foot a:hover { color: var(--foreground); }
+.tags-empty { margin-top: 16px; }
+/* 关于页（README.md 编译） */
+.about-page { max-width: 960px; margin: 0 auto; }
+.about-eyebrow { margin: 0 0 8px; }
+.about-content > h1:first-child { margin: 0 0 16px; font-size: clamp(1.9rem, 4vw, 2.4rem); font-weight: 750; letter-spacing: -0.035em; line-height: 1.2; }
+.about-content > h2 { margin-top: 2em; }
+.about-content > h3 { margin-top: 1.6em; }
+.about-content pre { max-width: 100%; overflow-x: auto; }
 @media (max-width: 680px) {
   .home-hero { grid-template-columns: 1fr; padding: 24px 22px; }
   .home-hero-art { height: 150px; }
@@ -1230,4 +1265,73 @@ a:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* ===== 移动端 / 小屏优化 ===== */
+.article-content, .post-card-title, .post-card-summary, .tag-card-posts a, .about-content { overflow-wrap: break-word; }
+
+@media (max-width: 680px) {
+  .home-hero { padding: 20px 18px 16px; gap: 4px; margin-bottom: 22px; }
+  .home-hero-art { height: 116px; }
+  .hero-ring-lg { width: 112px; height: 112px; }
+  .hero-ring-sm { width: 78px; height: 78px; }
+  .hero-logo { width: 64px; height: 64px; border-radius: 18px; }
+  .hero-orb-a { top: 2px; right: 28px; width: 10px; height: 10px; }
+  .hero-orb-b { bottom: 12px; left: 28px; }
+  .hero-orb-c { top: 22px; left: 30px; }
+  .hero-kicker { margin-bottom: 10px; padding: 3px 9px; font-size: 0.625rem; }
+  .home-hero h1 { margin-bottom: 6px; font-size: 1.7rem; }
+  .hero-description { margin-bottom: 13px; font-size: 0.875rem; }
+  .hero-meta { gap: 8px 14px; }
+  .hero-link { padding: 6px 11px; font-size: 0.72rem; }
+  .section-head { gap: 10px; }
+  .section-head .section-heading { margin: 2px 0 12px; font-size: 1.15rem; }
+  .post-filter { padding: 8px; gap: 8px; border-radius: calc(var(--radius) + 2px); }
+  .filter-field { min-height: 36px; padding: 0 10px; }
+  .filter-search input { padding: 8px 0; font-size: 0.78rem; }
+  .filter-select select { max-width: 126px; font-size: 0.78rem; }
+  .filter-reset { min-height: 36px; padding: 0 12px; font-size: 0.75rem; }
+  .filter-summary { margin-left: auto; width: auto; font-size: 0.7rem; }
+  .tags-toolbar { margin: 12px 0 14px; gap: 8px; }
+  .tags-toolbar .filter-search { flex-basis: 100%; max-width: none; }
+  .tags-lead { font-size: 0.8125rem; }
+  .tag-card { padding: 16px; gap: 10px; }
+  .article-hero { padding: 20px 18px 16px; margin-bottom: 16px; }
+  .article-header h1 { margin-bottom: 12px; font-size: 1.65rem; }
+  .article-meta { gap: 6px 8px; font-size: 0.75rem; }
+  .meta-chip { padding: 4px 8px; }
+  .article-kicker { margin-bottom: 8px; }
+  .article-hero-ring { top: -64px; right: -60px; width: 150px; height: 150px; box-shadow: 0 0 0 22px color-mix(in oklch, #818cf8 5%, transparent); }
+  .article-hero-orb { right: 18px; bottom: -24px; width: 60px; height: 60px; }
+  .article-cover-wrap { margin-bottom: 18px; }
+  .article-content { font-size: 0.97rem; line-height: 1.8; }
+  .article-content > p:first-of-type { font-size: 1rem; }
+  .article-pager-link { padding: 12px 13px; }
+}
+
+@media (max-width: 480px) {
+  .site-header-inner, .site-footer-inner, .page-shell { width: min(100% - 24px, var(--max-width)); }
+  .site-header-inner { gap: 8px 10px; padding: 8px 0; }
+  .site-title { gap: 7px; font-size: 0.9375rem; }
+  .site-title-logo { width: 26px; height: 26px; border-radius: 7px; }
+  .site-nav { gap: 0; font-size: 0.8125rem; }
+  .site-nav a { padding: 6px 8px; }
+  .page-shell { padding: 22px 0 44px; }
+  .site-footer { padding: 16px 0; font-size: 0.75rem; }
+  .site-footer-inner p { text-wrap: balance; }
+  .post-card { padding: 14px; }
+  .post-card.has-cover { gap: 12px; }
+  .post-card-cover { height: 150px; }
+  .post-card-title { font-size: 1rem; }
+  .post-card-summary { font-size: 0.84rem; }
+  .post-card-meta { font-size: 0.75rem; }
+  .archive-head { gap: 10px; }
+  .archive-count { padding: 3px 8px; font-size: 0.7rem; }
+  .page-eyebrow { font-size: 0.625rem; }
+  .article-content pre { padding: 12px; font-size: 0.78rem; }
+  .article-content pre code { font-size: 0.78rem; }
+  .article-content table { font-size: 0.8rem; }
+  .article-content th, .article-content td { padding: 8px 10px; }
+  .article-footer-links { font-size: 0.8125rem; }
+  .about-content > h1:first-child { font-size: 1.7rem; }
 }

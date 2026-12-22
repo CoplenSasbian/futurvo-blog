@@ -4,23 +4,71 @@ import { groupByTag } from '../lib/core';
 import { loadPublishedPosts } from '../lib/posts';
 
 const posts = await loadPublishedPosts();
-const groups = groupByTag(posts);
+const groups = groupByTag(posts)
+  .map((group) => ({ name: group.name, posts: group.posts }))
+  .sort((a, b) => b.posts.length - a.posts.length || a.name.localeCompare(b.name, 'zh-CN'));
+const topLimit = 20;
+const previewLimit = 4;
+const hasMore = groups.length > topLimit;
 ---
 
 <BaseLayout title="标签" canonicalPath="/tags.html" page="tags">
-  <h1 class="section-heading">标签</h1>
-  {groups.length > 0 ? (
-    groups.map((group, index) => (
-      <section class="tag-section" aria-labelledby={`tag-${index}`}>
-        <h2 id={`tag-${index}`}>{group.name}</h2>
-        <ul class="tag-post-list">
-          {group.posts.map((post) => (
-            <li><a href={`/page/${post.slug}.html`}>{post.title}</a></li>
+  <div class="tags-page" data-tags-page data-tags-top-limit={String(topLimit)}>
+    <div class="archive-head">
+      <div>
+        <p class="page-eyebrow">TAGS</p>
+        <h1 class="section-heading">标签</h1>
+      </div>
+      <span class="archive-count">{groups.length} 个标签 · {posts.length} 篇文章</span>
+    </div>
+    <p class="tags-lead">按文章数量排序展示热门标签；点击标签或「查看全部」可在归档中筛选对应文章。</p>
+    {groups.length > 0 ? (
+      <>
+        <div class="tags-toolbar">
+          <div class="filter-field filter-search">
+            <span class="filter-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            </span>
+            <input type="search" data-tag-search placeholder="搜索标签…" aria-label="搜索标签" autocomplete="off" />
+          </div>
+          <p class="filter-summary" data-tag-summary></p>
+          {hasMore && (
+            <button type="button" class="filter-reset" data-tag-toggle>展开全部标签</button>
+          )}
+        </div>
+        <div class="tag-grid" data-tag-list>
+          {groups.map((group, index) => (
+            <section
+              class="tag-card"
+              data-tag-name={group.name}
+              data-tag-index={String(index)}
+              hidden={index >= topLimit}
+            >
+              <header class="tag-card-head">
+                <h2>{group.name}</h2>
+                <span class="tag-card-count">{group.posts.length} 篇</span>
+              </header>
+              <ul class="tag-card-posts">
+                {group.posts.slice(0, previewLimit).map((post) => (
+                  <li>
+                    <a href={`/page/${post.slug}.html`}>{post.title}</a>
+                    <time datetime={post.date}>{post.dateLabel}</time>
+                  </li>
+                ))}
+              </ul>
+              <footer class="tag-card-foot">
+                <a href={`/archive.html?tag=${encodeURIComponent(group.name)}`}>
+                  查看全部 {group.posts.length} 篇
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+                </a>
+              </footer>
+            </section>
           ))}
-        </ul>
-      </section>
-    ))
-  ) : (
-    <p class="empty-state">还没有标签。</p>
-  )}
+        </div>
+        <p class="empty-state tags-empty" data-tags-empty hidden>没有匹配的标签。</p>
+      </>
+    ) : (
+      <p class="empty-state">还没有标签。</p>
+    )}
+  </div>
 </BaseLayout>

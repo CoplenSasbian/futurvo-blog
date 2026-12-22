@@ -1013,8 +1013,24 @@ function main(): void {
     const filterTag = filterForm?.querySelector<HTMLSelectElement>('[data-filter-tag]') ?? null;
     const filterSummary = filterForm?.querySelector<HTMLElement>('[data-filter-summary]') ?? null;
     const paginationNav = document.querySelector<HTMLElement>('[data-pagination="archive"]');
+    const initialParams = new URLSearchParams(window.location.search);
+    const initialQ = initialParams.get('q') ?? '';
+    const initialTag = initialParams.get('tag') ?? '';
+    if (filterQ) filterQ.value = initialQ;
+    if (filterTag) filterTag.value = initialTag;
     let currentPage = readRequestedPage();
-    const filterState = { q: '', tag: '' };
+    const filterState = { q: initialQ, tag: initialTag };
+
+    const syncArchiveUrl = (): void => {
+      const url = new URL(window.location.href);
+      if (currentPage > 1) url.searchParams.set('page', String(currentPage));
+      else url.searchParams.delete('page');
+      if (filterState.q.trim()) url.searchParams.set('q', filterState.q.trim());
+      else url.searchParams.delete('q');
+      if (filterState.tag) url.searchParams.set('tag', filterState.tag);
+      else url.searchParams.delete('tag');
+      window.history.replaceState(null, '', url);
+    };
 
     const applyArchiveView = (): void => {
       const q = filterState.q.trim().toLowerCase();
@@ -1044,13 +1060,13 @@ function main(): void {
     filterQ?.addEventListener('input', () => {
       filterState.q = filterQ.value;
       currentPage = 1;
-      setUrlPage(1);
+      syncArchiveUrl();
       applyArchiveView();
     });
     filterTag?.addEventListener('change', () => {
       filterState.tag = filterTag.value;
       currentPage = 1;
-      setUrlPage(1);
+      syncArchiveUrl();
       applyArchiveView();
     });
     filterForm?.addEventListener('reset', (event) => {
@@ -1060,7 +1076,7 @@ function main(): void {
       filterState.q = '';
       filterState.tag = '';
       currentPage = 1;
-      setUrlPage(1);
+      syncArchiveUrl();
       applyArchiveView();
     });
     paginationNav?.addEventListener('click', (event) => {
@@ -1073,10 +1089,56 @@ function main(): void {
       if (!Number.isInteger(pageParam) || pageParam < 1) return;
       event.preventDefault();
       currentPage = pageParam;
-      setUrlPage(currentPage);
+      syncArchiveUrl();
       applyArchiveView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
+  }
+
+  function initTags(): void {
+    const root = document.querySelector<HTMLElement>('[data-tags-page]');
+    if (!root) return;
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-tag-name]')];
+    if (cards.length === 0) return;
+    const search = document.querySelector<HTMLInputElement>('[data-tag-search]');
+    const summary = document.querySelector<HTMLElement>('[data-tag-summary]');
+    const toggle = document.querySelector<HTMLButtonElement>('[data-tag-toggle]');
+    const empty = document.querySelector<HTMLElement>('[data-tags-empty]');
+    const topLimit = parsePositiveInt(root.dataset.tagsTopLimit, 20);
+    let expanded = false;
+
+    const apply = (): void => {
+      const q = search?.value.trim().toLowerCase() ?? '';
+      let visible = 0;
+      for (const card of cards) {
+        const index = Number(card.dataset.tagIndex ?? '0');
+        const name = (card.dataset.tagName ?? '').toLowerCase();
+        const matches = q === '' || name.includes(q);
+        const show = matches && (q !== '' || expanded || index < topLimit);
+        card.hidden = !show;
+        if (show) visible += 1;
+      }
+      if (summary) {
+        summary.textContent =
+          q !== ''
+            ? `找到 ${visible} 个标签`
+            : expanded
+              ? `展示全部 ${cards.length} 个标签`
+              : `展示前 ${Math.min(topLimit, cards.length)} 个 / 共 ${cards.length} 个标签`;
+      }
+      if (empty) empty.hidden = visible !== 0;
+      if (toggle) {
+        toggle.hidden = q !== '';
+        toggle.textContent = expanded ? '收起标签' : '展开全部标签';
+      }
+    };
+
+    search?.addEventListener('input', apply);
+    toggle?.addEventListener('click', () => {
+      expanded = !expanded;
+      apply();
+    });
+    apply();
   }
 
   async function initArticle(): Promise<void> {
@@ -1178,6 +1240,8 @@ function main(): void {
     void initArticle();
   } else if (page === 'archive') {
     void initArchive();
+  } else if (page === 'tags') {
+    initTags();
   }
   void initSiteInfo();
 }
