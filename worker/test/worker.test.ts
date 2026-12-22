@@ -16,7 +16,7 @@ let kv: KVNamespace;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
-  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql'];
+  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql'];
   for (const file of files) {
     const sql = await readFile(path.join(migrationsDir, file), 'utf8');
     await db.prepare(sql.trim()).run();
@@ -591,6 +591,53 @@ describe('site config (KV) and admin console APIs', () => {
     expect(statLogs[0].detail).toContain('文章热度：welcome=0');
     expect(statLogs[1].detail).toContain('文章热度：welcome=1200');
     expect(statLogs[1].detail).toContain('标签热度');
+  });
+
+  it('keeps real views separate from editable display views and increments both on each view', async () => {
+    const token = (await jsonBody(await login())).token;
+    const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+    const getStats = () => request('/api/v1/admin/stats', { headers: { Authorization: `Bearer ${token}` } });
+    const putStats = (body: unknown) =>
+      request('/api/v1/admin/stats', { method: 'PUT', headers: authHeaders, body: JSON.stringify(body) });
+    const postView = (slug: string, tags?: string[]) =>
+      request('/api/v1/views?hot=5&tags=5', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tags ? { slug, tags } : { slug }),
+      });
+
+    for (let i = 0; i < 3; i += 1) await postView('welcome', ['公告']);
+    let stats = await jsonBody(await getStats());
+    expect(stats.views.welcome).toBe(3);
+    expect(stats.realViews.welcome).toBe(3);
+    expect(stats.tags['公告']).toBe(3);
+    expect(stats.realTags['公告']).toBe(3);
+
+    const saved = await jsonBody(await putStats({ views: { welcome: 1000 }, tags: { 公告: 500 } }));
+    expect(saved.views.welcome).toBe(1000);
+    expect(saved.realViews.welcome).toBe(3);
+    expect(saved.tags['公告']).toBe(500);
+    expect(saved.realTags['公告']).toBe(3);
+
+    const overview = await jsonBody(await request('/api/v1/overview?slugs=welcome&hot=5&tags=5'));
+    expect(overview.views.welcome).toBe(1000);
+    expect(overview.hot).toEqual([{ slug: 'welcome', views: 1000 }]);
+    expect(overview.tags).toEqual([{ name: '公告', views: 500 }]);
+
+    await postView('welcome', ['公告']);
+    stats = await jsonBody(await getStats());
+    expect(stats.views.welcome).toBe(1001);
+    expect(stats.realViews.welcome).toBe(4);
+    expect(stats.tags['公告']).toBe(501);
+    expect(stats.realTags['公告']).toBe(4);
+
+    const fresh = await jsonBody(await putStats({ views: { 'fresh-post': 50 }, tags: {} }));
+    expect(fresh.views['fresh-post']).toBe(50);
+    expect(fresh.realViews['fresh-post']).toBeUndefined();
+    await postView('fresh-post');
+    stats = await jsonBody(await getStats());
+    expect(stats.views['fresh-post']).toBe(51);
+    expect(stats.realViews['fresh-post']).toBe(1);
   });
 });
 

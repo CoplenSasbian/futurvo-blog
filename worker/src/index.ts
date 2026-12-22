@@ -250,28 +250,39 @@ async function readHotTags(
     .filter((row) => Number.isInteger(row.views) && row.views > 0);
 }
 
-async function readAllViews(db: D1Database): Promise<Record<string, number>> {
-  const result = await db
-    .prepare('SELECT slug, views FROM views WHERE views > 0 ORDER BY slug ASC')
-    .all<{ slug: string; views: number }>();
-  const views: Record<string, number> = {};
-  for (const row of result.results ?? []) {
-    const count = Number(row.views);
-    if (Number.isInteger(count) && count > 0) views[row.slug] = count;
-  }
-  return views;
+interface HeatColumns {
+  views: Record<string, number>;
+  realViews: Record<string, number>;
 }
 
-async function readAllTagViews(db: D1Database): Promise<Record<string, number>> {
+async function readAllViews(db: D1Database): Promise<HeatColumns> {
   const result = await db
-    .prepare('SELECT tag, views FROM tag_views WHERE views > 0 ORDER BY tag ASC')
-    .all<{ tag: string; views: number }>();
-  const tags: Record<string, number> = {};
+    .prepare('SELECT slug, views, real_views FROM views ORDER BY slug ASC')
+    .all<{ slug: string; views: number; real_views: number }>();
+  const views: Record<string, number> = {};
+  const realViews: Record<string, number> = {};
   for (const row of result.results ?? []) {
-    const count = Number(row.views);
-    if (Number.isInteger(count) && count > 0) tags[row.tag] = count;
+    const displayed = Number(row.views);
+    const real = Number(row.real_views);
+    if (Number.isInteger(displayed) && displayed > 0) views[row.slug] = displayed;
+    if (Number.isInteger(real) && real > 0) realViews[row.slug] = real;
   }
-  return tags;
+  return { views, realViews };
+}
+
+async function readAllTagViews(db: D1Database): Promise<HeatColumns> {
+  const result = await db
+    .prepare('SELECT tag, views, real_views FROM tag_views ORDER BY tag ASC')
+    .all<{ tag: string; views: number; real_views: number }>();
+  const views: Record<string, number> = {};
+  const realViews: Record<string, number> = {};
+  for (const row of result.results ?? []) {
+    const displayed = Number(row.views);
+    const real = Number(row.real_views);
+    if (Number.isInteger(displayed) && displayed > 0) views[row.tag] = displayed;
+    if (Number.isInteger(real) && real > 0) realViews[row.tag] = real;
+  }
+  return { views, realViews };
 }
 
 async function incrementView(
@@ -283,10 +294,11 @@ async function incrementView(
   const statements: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO views (slug, views, updated_at)
-         VALUES (?1, 1, ?2)
+        `INSERT INTO views (slug, views, real_views, updated_at)
+         VALUES (?1, 1, 1, ?2)
          ON CONFLICT(slug) DO UPDATE SET
            views = views + 1,
+           real_views = real_views + 1,
            updated_at = excluded.updated_at
          RETURNING views`,
       )
@@ -294,10 +306,11 @@ async function incrementView(
     ...tags.map((tag) =>
       db
         .prepare(
-          `INSERT INTO tag_views (tag, views, updated_at)
-           VALUES (?1, 1, ?2)
+          `INSERT INTO tag_views (tag, views, real_views, updated_at)
+           VALUES (?1, 1, 1, ?2)
            ON CONFLICT(tag) DO UPDATE SET
              views = views + 1,
+             real_views = real_views + 1,
              updated_at = excluded.updated_at`,
         )
         .bind(tag, updatedAt),
@@ -695,8 +708,19 @@ async function handleAdminStats(
     return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
   }
   if (request.method === 'GET') {
-    const [views, tags] = await Promise.all([readAllViews(env.DB), readAllTagViews(env.DB)]);
-    return apiJson({ views, tags, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
+    const [viewStats, tagStats] = await Promise.all([readAllViews(env.DB), readAllTagViews(env.DB)]);
+    return apiJson(
+      {
+        views: viewStats.views,
+        realViews: viewStats.realViews,
+        tags: tagStats.views,
+        realTags: tagStats.realViews,
+        generatedAt: new Date().toISOString(),
+      },
+      200,
+      origin,
+      originAllowed,
+    );
   }
   const body = await readJsonObjectBody(request);
   if (!body.ok) {
@@ -712,7 +736,7 @@ async function handleAdminStats(
   for (const item of result.stats.views) {
     statements.push(
       env.DB.prepare(
-        `INSERT INTO views (slug, views, updated_at) VALUES (?1, ?2, ?3)
+        `INSERT INTO views (slug, views, real_views, updated_at) VALUES (?1, ?2, 0, ?3)
          ON CONFLICT(slug) DO UPDATE SET views = excluded.views, updated_at = excluded.updated_at`,
       ).bind(item.slug, item.views, now),
     );
@@ -720,7 +744,7 @@ async function handleAdminStats(
   for (const item of result.stats.tags) {
     statements.push(
       env.DB.prepare(
-        `INSERT INTO tag_views (tag, views, updated_at) VALUES (?1, ?2, ?3)
+        `INSERT INTO tag_views (tag, views, real_views, updated_at) VALUES (?1, ?2, 0, ?3)
          ON CONFLICT(tag) DO UPDATE SET views = excluded.views, updated_at = excluded.updated_at`,
       ).bind(item.name, item.views, now),
     );
@@ -734,8 +758,19 @@ async function handleAdminStats(
     detailParts.push(`标签热度：${result.stats.tags.map((item) => `${item.name}=${item.views}`).join('、')}`);
   }
   await writeAdminLog(env, request, 'stats_update', detailParts.join('；') || '保存热度数据');
-  const [views, tags] = await Promise.all([readAllViews(env.DB), readAllTagViews(env.DB)]);
-  return apiJson({ views, tags, savedAt: now }, 200, origin, originAllowed);
+  const [viewStats, tagStats] = await Promise.all([readAllViews(env.DB), readAllTagViews(env.DB)]);
+  return apiJson(
+    {
+      views: viewStats.views,
+      realViews: viewStats.realViews,
+      tags: tagStats.views,
+      realTags: tagStats.realViews,
+      savedAt: now,
+    },
+    200,
+    origin,
+    originAllowed,
+  );
 }
 
 async function handleTags(

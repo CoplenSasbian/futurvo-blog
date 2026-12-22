@@ -386,6 +386,8 @@ pinned: false
 | POST | `/api/v1/admin/login` | 后台登录：body `{ "password": "<ADMIN_TOKEN>" }`，校验成功后签发 8 小时有效的会话 token，并写登录审计日志（含 IP、地域） |
 | POST | `/api/v1/admin/logout` | 退出登录：注销会话 token，写退出日志 |
 | GET | `/api/v1/admin/logs` | 操作日志：需要会话 token；`?limit=50`（1–100），返回最近的登录、退出与站点修改记录（含 IP、国家/地区/城市/机房/时区、User-Agent、详情） |
+| GET | `/api/v1/admin/stats` | 热度管理：需要会话 token；返回 `views`（展示阅读量）、`realViews`（真实阅读量）、`tags`（展示标签热度）、`realTags`（真实标签热度） |
+| PUT | `/api/v1/admin/stats` | 热度管理：需要会话 token；body `{ "views": { "slug": N }, "tags": { "标签": N } }`，**只修改展示列**，真实列保持不变；写入 `stats_update` 审计日志 |
 | PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要会话 token `Authorization: Bearer <token>`；body 为 `{ title, description, author, url }`；修改写入审计日志 |
 | GET | `/api/v1/overview` | 批量查询 slug 阅读量，并返回热点排行与热门标签；首页一次请求拿到全部动态数据；不递增 |
 | GET | `/api/v1/tags` | 按标签阅读量返回热门标签，`?limit=8`（1–20） |
@@ -402,6 +404,7 @@ pinned: false
 - 首页只发一次 `GET /api/v1/overview?slugs=...&hot=10&tags=8`，响应里的 `views`、`hot`、`tags` 覆盖全部动态内容；文章页的 `POST /api/v1/views` 也会返回 `tags`。
 - 动态数据在浏览器本地按 60 秒 TTL 缓存（localStorage，请求失败时回退到过期缓存，写操作成功后清空缓存），并发重复请求会合并，刷新页面不会重复请求 API。
 - 标签阅读量来自 `POST /api/v1/views` 随文章传入的 `tags`；没有阅读数据的标签会回退为按文章数排序的「推荐标签」。
+- 热度分「真实值」与「展示值」：每次真实阅读会让两列同时 +1；后台「热度管理」只能修改展示列，首页热点文章/热门标签永远按展示列排序，真实列只读。文章与标签的真实值分别存在 `views.real_views`、`tag_views.real_views`。
 - Worker 校验 `Origin`（`vars.ALLOWED_ORIGINS`）；带不允许 Origin 的 API 请求返回 403 `ORIGIN_NOT_ALLOWED`；不带 Origin 的 curl/服务端请求允许。前端同源请求不需要 CORS。
 - API 响应包含 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Vary: Origin`；所有 D1 查询参数绑定。
 - 错误响应统一为 `{ "error": { "code": "...", "message": "..." } }`。

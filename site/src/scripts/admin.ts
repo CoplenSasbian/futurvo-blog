@@ -64,7 +64,9 @@ function initAdmin(): void {
   const statsTagsNext = $('stats-tags-next') as HTMLButtonElement;
   const STATS_PAGE_SIZE = 10;
   let statsViews: Record<string, number> = {};
+  let statsRealViews: Record<string, number> = {};
   let statsTags: Record<string, number> = {};
+  let statsRealTags: Record<string, number> = {};
   let manifestPosts: ManifestPost[] | null = null;
   let statsViewValues: Record<string, string> = {};
   let statsTagValues: Record<string, string> = {};
@@ -352,7 +354,7 @@ function initAdmin(): void {
     if (articleSlice.length === 0) {
       const row = document.createElement('tr');
       const cell = document.createElement('td');
-      cell.colSpan = 4;
+      cell.colSpan = 5;
       cell.className = 'a-stat-empty';
       cell.textContent = '没有匹配的文章';
       row.append(cell);
@@ -386,9 +388,14 @@ function initAdmin(): void {
         input.className = 'a-stat-input';
         input.dataset.statSlug = post.slug;
         input.value = statsViewValues[post.slug] ?? '0';
-        input.setAttribute('aria-label', `${post.title} 阅读量`);
+        input.setAttribute('aria-label', `${post.title} 展示阅读量`);
         viewsCell.append(input);
-        row.append(titleCell, slugCell, tagsCell, viewsCell);
+        const realCell = document.createElement('td');
+        const realCount = document.createElement('span');
+        realCount.className = 'a-stat-count';
+        realCount.textContent = String(statsRealViews[post.slug] ?? 0);
+        realCell.append(realCount);
+        row.append(titleCell, slugCell, tagsCell, realCell, viewsCell);
         statsViewsBody.append(row);
       }
     }
@@ -407,7 +414,7 @@ function initAdmin(): void {
     if (tagSlice.length === 0) {
       const row = document.createElement('tr');
       const cell = document.createElement('td');
-      cell.colSpan = 3;
+      cell.colSpan = 4;
       cell.className = 'a-stat-empty';
       cell.textContent = '没有匹配的标签';
       row.append(cell);
@@ -434,9 +441,14 @@ function initAdmin(): void {
         input.className = 'a-stat-input';
         input.dataset.statTag = name;
         input.value = statsTagValues[name] ?? '0';
-        input.setAttribute('aria-label', `${name} 热度值`);
+        input.setAttribute('aria-label', `${name} 展示热度`);
         viewsCell.append(input);
-        row.append(nameCell, countCell, viewsCell);
+        const realCell = document.createElement('td');
+        const realCount = document.createElement('span');
+        realCount.className = 'a-stat-count';
+        realCount.textContent = String(statsRealTags[name] ?? 0);
+        realCell.append(realCount);
+        row.append(nameCell, countCell, realCell, viewsCell);
         statsTagsBody.append(row);
       }
     }
@@ -455,9 +467,11 @@ function initAdmin(): void {
         if (response.status !== 401) setMessage(statsStatus, `读取热度失败（HTTP ${response.status}）`, 'error');
         return;
       }
-      const payload = (await response.json()) as { views?: unknown; tags?: unknown };
+      const payload = (await response.json()) as { views?: unknown; tags?: unknown; realViews?: unknown; realTags?: unknown };
       statsViews = toCountMap(payload.views);
       statsTags = toCountMap(payload.tags);
+      statsRealViews = toCountMap(payload.realViews);
+      statsRealTags = toCountMap(payload.realTags);
       syncStatsValues(posts, statsViews, statsTags);
       renderStats(posts);
       setMessage(statsStatus, '');
@@ -499,7 +513,7 @@ function initAdmin(): void {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await response.json().catch(() => null)) as { views?: unknown; tags?: unknown; error?: { message?: string } } | null;
+      const data = (await response.json().catch(() => null)) as { views?: unknown; tags?: unknown; realViews?: unknown; realTags?: unknown; error?: { message?: string } } | null;
       if (!response.ok) {
         if (response.status !== 401) setMessage(statsStatus, `保存失败：${data?.error?.message ?? `HTTP ${response.status}`}`, 'error');
         return;
@@ -507,6 +521,8 @@ function initAdmin(): void {
       const posts = manifestPosts ?? [];
       statsViews = toCountMap(data?.views);
       statsTags = toCountMap(data?.tags);
+      statsRealViews = toCountMap(data?.realViews);
+      statsRealTags = toCountMap(data?.realTags);
       syncStatsValues(posts, statsViews, statsTags);
       renderStats(posts);
       clearApiCache();
