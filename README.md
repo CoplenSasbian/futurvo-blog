@@ -168,13 +168,22 @@ cd ..
 
 ### 4. 初始化站点信息（后台管理）
 
-部署完成并且首次 `Deploy Pages` 工作流成功后，访问 `https://blog.example.com/admin.html`，输入 `ADMIN_TOKEN` 管理令牌，填写站点标题、描述、作者、站点地址并保存。保存后配置写入 KV，`GET /api/v1/site` 会返回它，站点页面加载时会读取并渲染这些身份信息；静态 HTML、RSS、sitemap 也会在下次构建时从 Worker 接口读取并烘焙进去。
+部署完成并且首次 `Deploy Pages` 工作流成功后，访问 `https://blog.example.com/admin.html`，输入 `ADMIN_TOKEN` 登录。Worker 校验通过后会签发一个有效期 8 小时的会话 token（只保存在当前浏览器 `sessionStorage`），之后的后台操作都使用这个 token。登录成功后填写站点标题、描述、作者、站点地址并保存；保存后配置写入 KV，`GET /api/v1/site` 会返回它，站点页面加载时会读取并渲染这些身份信息；静态 HTML、RSS、sitemap 也会在下次构建时从 Worker 接口读取并烘焙进去。
+
+登录成功/失败、退出登录以及每次修改站点信息都会写入 D1 的 `admin_logs` 审计日志，记录 IP、Cloudflare 提供的国家/地区/城市/机房/时区、User-Agent 与操作详情；后台控制台左侧的「操作日志」页面可以查看。
 
 也可以直接调用接口：
 
 ```bash
+# 1. 登录换取会话 token
+curl -X POST https://blog.example.com/api/v1/admin/login \
+  -H "Content-Type: application/json" \
+  -d '{"password":"<ADMIN_TOKEN>"}'
+# 返回：{"token":"...","expiresAt":"..."}
+
+# 2. 使用会话 token 修改站点信息
 curl -X PUT https://blog.example.com/api/v1/admin/site \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"title":"<站点标题>","description":"<站点描述>","author":"<作者>","url":"https://blog.example.com"}'
 ```
@@ -219,7 +228,7 @@ gh repo sync <your-github-username>/futurvo-blog --source <template-owner>/futur
 | `routes[].pattern` | Route | `blog.example.com/api/*`、`blog.example.com/go/*` | 只接管这两个路径前缀 |
 | `routes[].zone_name` | Route | `example.com` | 站点域名所在的 Cloudflare zone |
 | `vars.ALLOWED_ORIGINS` | Worker 环境变量 | `https://blog.example.com,http://localhost:4321,http://127.0.0.1:4321` | 允许的请求 `Origin`，逗号分隔；不在列表中的跨域 API 请求返回 403 `ORIGIN_NOT_ALLOWED`；不带 Origin 的请求（curl）允许 |
-| `ADMIN_TOKEN` | Worker Secret | 不写在仓库里 | 后台管理接口的 Bearer 令牌，用 `npx wrangler secret put ADMIN_TOKEN` 设置；后台页 `/admin.html` 输入的令牌即此值 |
+| `ADMIN_TOKEN` | Worker Secret | 不写在仓库里 | 后台登录密码，用 `npx wrangler secret put ADMIN_TOKEN` 设置；后台页 `/admin.html` 登录时输入，换取 8 小时有效的会话 token |
 
 Worker 的 `ADMIN_TOKEN` 属于敏感信息，只能通过 Worker Secret 或本地 gitignore 的 `.dev.vars` 配置，不要写进 `wrangler.jsonc` 或代码。
 
@@ -249,7 +258,7 @@ npm run dev
 
 前端页面始终使用同源相对路径，和线上完全一致，不需要设置 `PUBLIC_API_BASE`。按 Ctrl+C 会一起退出两个进程；端口可用 `WORKER_PORT`、`SITE_PORT` 覆盖。也可以分别执行 `npm run worker:dev` 和 `npm run dev:site`。
 
-本地后台管理需要一个管理令牌：在 `worker/.dev.vars`（已被 `.gitignore` 忽略）写入 `ADMIN_TOKEN=你的令牌`，然后打开 `http://localhost:4321/admin.html` 输入同一个令牌即可读写站点信息。站点信息存在本地 KV 中，未配置时页面标题等身份字段为空；也可以先在本地 KV 写入初始值（示例，值替换成你自己的）：
+本地后台管理需要一个管理令牌：在 `worker/.dev.vars`（已被 `.gitignore` 忽略）写入 `ADMIN_TOKEN=你的令牌`，然后打开 `http://localhost:4321/admin.html`，输入同一个令牌登录（登录后拿到会话 token 才能读写站点信息，并可查看操作日志）。站点信息存在本地 KV 中，未配置时页面标题等身份字段为空；也可以先在本地 KV 写入初始值（示例，值替换成你自己的）：
 
 ```bash
 npx wrangler kv key put site:config '{"title":"...","description":"...","author":"...","url":"https://blog.example.com"}' --binding SITE_KV --local
@@ -374,7 +383,10 @@ pinned: false
 | --- | --- | --- |
 | GET | `/api/v1/health` | 健康检查，执行 D1 轻量查询；成功 200，D1 异常 503 |
 | GET | `/api/v1/site` | 读取站点信息 `{ title, description, author, url }`（存于 KV `site:config`，未配置时返回空字符串） |
-| PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要 `Authorization: Bearer <ADMIN_TOKEN>`；body 为 `{ title, description, author, url }` |
+| POST | `/api/v1/admin/login` | 后台登录：body `{ "password": "<ADMIN_TOKEN>" }`，校验成功后签发 8 小时有效的会话 token，并写登录审计日志（含 IP、地域） |
+| POST | `/api/v1/admin/logout` | 退出登录：注销会话 token，写退出日志 |
+| GET | `/api/v1/admin/logs` | 操作日志：需要会话 token；`?limit=50`（1–100），返回最近的登录、退出与站点修改记录（含 IP、国家/地区/城市/机房/时区、User-Agent、详情） |
+| PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要会话 token `Authorization: Bearer <token>`；body 为 `{ title, description, author, url }`；修改写入审计日志 |
 | GET | `/api/v1/overview` | 批量查询 slug 阅读量，并返回热点排行与热门标签；首页一次请求拿到全部动态数据；不递增 |
 | GET | `/api/v1/tags` | 按标签阅读量返回热门标签，`?limit=8`（1–20） |
 | POST | `/api/v1/views` | 文章阅读量原子自增并累加标签阅读量；body `{ "slug": "...", "tags": ["标签1", "标签2"] }`（`tags` 可省略）；返回最新值、热点与热门标签 |
@@ -395,7 +407,7 @@ pinned: false
 - 错误响应统一为 `{ "error": { "code": "...", "message": "..." } }`。
 - Worker 不保存文章、不渲染 Markdown、不代理整站资源；`/go/<key>` 仅返回固定无脚本提示页。
 - 只保存累计点击量（`external` 为规范化后的 URL，`mapping` 为 key），不保存点击明细、IP、User-Agent、Referer、Cookie 或用户标识。
-- 后台管理页为 `/admin.html`（GitHub Pages 静态页），使用独立的后台 Console UI，不复用前台样式和脚本；管理令牌仅存于当前浏览器 `sessionStorage`。
+- 后台管理页为 `/admin.html`（GitHub Pages 静态页），使用独立的后台 Console UI，不复用前台样式和脚本；登录获取的会话 token 仅存于当前浏览器 `sessionStorage`，有效期 8 小时，过期或退出后失效。审计日志保存在 D1 的 `admin_logs` 表中，后台「操作日志」页可查看最近 50 条。
 
 ## 测试
 

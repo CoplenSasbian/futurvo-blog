@@ -164,13 +164,22 @@ curl -I https://blog.example.com/go/example-link
 
 ## 第 6 步：初始化站点信息（后台管理）
 
-部署完成后访问 `https://blog.example.com/admin.html`（GitHub Pages 上的独立后台页面），输入刚才设置的 `ADMIN_TOKEN` 令牌，填写站点标题、描述、作者和站点地址并保存。保存后这些信息写入 Worker KV，`GET /api/v1/site` 会返回它们，前台页面加载时会自动读取并渲染。
+部署完成后访问 `https://blog.example.com/admin.html`（GitHub Pages 上的独立后台页面），输入刚才设置的 `ADMIN_TOKEN` 登录。登录成功后 Worker 会签发一个 8 小时有效的会话 token，后续操作都使用这个 token；填写站点标题、描述、作者和站点地址并保存。保存后这些信息写入 Worker KV，`GET /api/v1/site` 会返回它们，前台页面加载时会自动读取并渲染。
+
+登录成功/失败、退出登录和每次修改站点信息都会写入 D1 的 `admin_logs` 审计日志，记录 IP、Cloudflare 地域信息、User-Agent 和操作详情；在后台左侧点击「操作日志」即可查看。
 
 也可以直接用接口写入：
 
 ```bash
+# 1. 登录换取会话 token
+curl -X POST https://blog.example.com/api/v1/admin/login \
+  -H "Content-Type: application/json" \
+  -d '{"password":"<ADMIN_TOKEN>"}'
+# 返回 {"token":"...","expiresAt":"..."}
+
+# 2. 用会话 token 写入站点信息
 curl -X PUT https://blog.example.com/api/v1/admin/site \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"title":"<站点标题>","description":"<站点描述>","author":"<作者>","url":"https://blog.example.com"}'
 ```

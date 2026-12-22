@@ -101,6 +101,29 @@ export function parseTagsInput(value: unknown): TagsInputResult {
   return { ok: true, tags: [...seen] };
 }
 
+export function parseLoginInput(value: unknown): { ok: true; password: string } | { ok: false } {
+  if (!isPlainObject(value)) return { ok: false };
+  if (typeof value.password !== 'string') return { ok: false };
+  const password = value.password.trim();
+  if (password.length < 1 || password.length > 512) return { ok: false };
+  return { ok: true, password };
+}
+
+export type AdminLogLimitResult =
+  | { ok: true; value: number }
+  | { ok: false; code: 'INVALID_QUERY' };
+
+export function parseAdminLogLimitParam(params: URLSearchParams): AdminLogLimitResult {
+  const raw = params.get('limit');
+  if (raw === null) return { ok: true, value: 50 };
+  if (!/^\d+$/.test(raw)) return { ok: false, code: 'INVALID_QUERY' };
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 100) {
+    return { ok: false, code: 'INVALID_QUERY' };
+  }
+  return { ok: true, value };
+}
+
 export type NormalizedUrlResult =
   | { ok: true; url: string }
   | { ok: false };

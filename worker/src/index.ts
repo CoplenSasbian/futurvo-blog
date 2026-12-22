@@ -7,6 +7,8 @@ import {
   parseStoredSiteInfo,
   parseAllowedOrigins,
   parseHotParam,
+  parseAdminLogLimitParam,
+  parseLoginInput,
   parseSlugsParam,
   parseTagLimitParam,
   parseTagsParam,
@@ -25,6 +27,8 @@ interface Env {
 const SERVICE_NAME = 'futurvo-blog-views';
 const SERVICE_VERSION = '1';
 const SITE_CONFIG_KEY = 'site:config';
+const ADMIN_SESSION_PREFIX = 'admin:session:';
+const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
 const DEFAULT_ALLOWED_ORIGINS = [
   'http://localhost:4321',
   'http://127.0.0.1:4321',
@@ -378,13 +382,143 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function isAdminAuthorized(request: Request, env: Env): boolean {
-  const expected = env.ADMIN_TOKEN?.trim();
-  if (!expected) return false;
+function generateSessionToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+interface AdminSession {
+  createdAt: string;
+  expiresAt: string;
+}
+
+async function getAdminSession(
+  request: Request,
+  env: Env,
+): Promise<{ token: string; session: AdminSession } | null> {
+  if (!env.SITE_KV) return null;
   const header = request.headers.get('Authorization') ?? '';
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  if (!match) return false;
-  return timingSafeEqual(match[1]!.trim(), expected);
+  const token = match?.[1]?.trim() ?? '';
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const key = `${ADMIN_SESSION_PREFIX}${token}`;
+  const raw = await env.SITE_KV.get(key);
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    await env.SITE_KV.delete(key);
+    return null;
+  }
+  if (
+    !isPlainObject(parsed) ||
+    typeof parsed.createdAt !== 'string' ||
+    typeof parsed.expiresAt !== 'string'
+  ) {
+    await env.SITE_KV.delete(key);
+    return null;
+  }
+  const expiresMs = Date.parse(parsed.expiresAt);
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    await env.SITE_KV.delete(key);
+    return null;
+  }
+  return { token, session: { createdAt: parsed.createdAt, expiresAt: parsed.expiresAt } };
+}
+
+interface AdminLogContext {
+  ip: string;
+  country: string;
+  region: string;
+  city: string;
+  colo: string;
+  timezone: string;
+  userAgent: string;
+}
+
+function readAdminLogContext(request: Request): AdminLogContext {
+  const cf = (request as unknown as { cf?: Record<string, unknown> }).cf ?? {};
+  const asText = (value: unknown) => (typeof value === 'string' ? value : '');
+  const forwarded = (request.headers.get('X-Forwarded-For') ?? '').split(',')[0]?.trim() ?? '';
+  const ip = (request.headers.get('CF-Connecting-IP') ?? '').trim() || forwarded;
+  return {
+    ip: ip.slice(0, 64),
+    country: asText(cf.country).slice(0, 64),
+    region: asText(cf.region).slice(0, 128),
+    city: asText(cf.city).slice(0, 128),
+    colo: asText(cf.colo).slice(0, 32),
+    timezone: asText(cf.timezone).slice(0, 64),
+    userAgent: (request.headers.get('User-Agent') ?? '').slice(0, 300),
+  };
+}
+
+async function writeAdminLog(
+  env: Env,
+  request: Request,
+  action: string,
+  detail = '',
+): Promise<void> {
+  try {
+    const context = readAdminLogContext(request);
+    await env.DB.prepare(
+      `INSERT INTO admin_logs (action, ip, country, region, city, colo, timezone, user_agent, detail, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    )
+      .bind(
+        action,
+        context.ip,
+        context.country,
+        context.region,
+        context.city,
+        context.colo,
+        context.timezone,
+        context.userAgent,
+        detail.slice(0, 500),
+        new Date().toISOString(),
+      )
+      .run();
+  } catch {
+    // 审计日志写入失败不应影响主流程
+  }
+}
+
+interface AdminLogRow {
+  id: number;
+  action: string;
+  ip: string;
+  country: string;
+  region: string;
+  city: string;
+  colo: string;
+  timezone: string;
+  user_agent: string;
+  detail: string;
+  created_at: string;
+}
+
+async function readAdminLogs(db: D1Database, limit: number) {
+  const result = await db
+    .prepare(
+      `SELECT id, action, ip, country, region, city, colo, timezone, user_agent, detail, created_at
+       FROM admin_logs ORDER BY created_at DESC, id DESC LIMIT ?`,
+    )
+    .bind(limit)
+    .all<AdminLogRow>();
+  return (result.results ?? []).map((row) => ({
+    id: Number(row.id),
+    action: row.action,
+    ip: row.ip,
+    country: row.country,
+    region: row.region,
+    city: row.city,
+    colo: row.colo,
+    timezone: row.timezone,
+    userAgent: row.user_agent,
+    detail: row.detail,
+    createdAt: row.created_at,
+  }));
 }
 
 async function handleSite(
@@ -406,6 +540,82 @@ async function handleSite(
   );
 }
 
+async function handleAdminLogin(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return methodNotAllowed('POST, OPTIONS', origin, originAllowed);
+  }
+  const expected = env.ADMIN_TOKEN?.trim();
+  if (!env.SITE_KV || !expected) {
+    return apiError('SERVICE_UNAVAILABLE', 503, origin, originAllowed);
+  }
+  const body = await readJsonObjectBody(request);
+  if (!body.ok) {
+    if (body.code === 'PAYLOAD_TOO_LARGE') {
+      return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+    }
+    return apiError('INVALID_JSON', 400, origin, originAllowed);
+  }
+  const input = parseLoginInput(body.value);
+  if (!input.ok) return apiError('INVALID_JSON', 400, origin, originAllowed);
+  if (!timingSafeEqual(input.password, expected)) {
+    await writeAdminLog(env, request, 'login_failed', '密码错误');
+    return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  }
+  const token = generateSessionToken();
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + ADMIN_SESSION_TTL_SECONDS * 1000).toISOString();
+  await env.SITE_KV.put(
+    `${ADMIN_SESSION_PREFIX}${token}`,
+    JSON.stringify({ createdAt, expiresAt }),
+    { expirationTtl: ADMIN_SESSION_TTL_SECONDS },
+  );
+  await writeAdminLog(env, request, 'login', `登录成功，授权令牌有效期至 ${expiresAt}`);
+  return apiJson({ token, expiresAt }, 200, origin, originAllowed);
+}
+
+async function handleAdminLogout(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return methodNotAllowed('POST, OPTIONS', origin, originAllowed);
+  }
+  const session = await getAdminSession(request, env);
+  if (!session) {
+    return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  }
+  if (env.SITE_KV) await env.SITE_KV.delete(`${ADMIN_SESSION_PREFIX}${session.token}`);
+  await writeAdminLog(env, request, 'logout', '退出登录并注销授权令牌');
+  return apiJson({ ok: true }, 200, origin, originAllowed);
+}
+
+async function handleAdminLogs(
+  request: Request,
+  url: URL,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return methodNotAllowed('GET, OPTIONS', origin, originAllowed);
+  }
+  const session = await getAdminSession(request, env);
+  if (!session) {
+    return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  }
+  const limitResult = parseAdminLogLimitParam(url.searchParams);
+  if (!limitResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+  const logs = await readAdminLogs(env.DB, limitResult.value);
+  return apiJson({ logs, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
+}
+
 async function handleAdminSite(
   request: Request,
   env: Env,
@@ -415,7 +625,8 @@ async function handleAdminSite(
   if (request.method !== 'PUT') {
     return methodNotAllowed('PUT, OPTIONS', origin, originAllowed);
   }
-  if (!isAdminAuthorized(request, env)) {
+  const session = await getAdminSession(request, env);
+  if (!session) {
     return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
   }
   if (!env.SITE_KV) return apiError('SERVICE_UNAVAILABLE', 503, origin, originAllowed);
@@ -428,8 +639,18 @@ async function handleAdminSite(
   }
   const result = validateSiteInfoInput(body.value);
   if (!result.ok) return apiError('INVALID_SITE_CONFIG', 400, origin, originAllowed);
+  const previous = parseStoredSiteInfo(await env.SITE_KV.get(SITE_CONFIG_KEY));
+  const changedFields = (['title', 'description', 'author', 'url'] as const).filter(
+    (field) => previous[field] !== result.site[field],
+  );
   const savedAt = new Date().toISOString();
   await env.SITE_KV.put(SITE_CONFIG_KEY, JSON.stringify(result.site));
+  await writeAdminLog(
+    env,
+    request,
+    'site_update',
+    changedFields.length > 0 ? `修改字段：${changedFields.join('、')}` : '保存站点信息（内容无变化）',
+  );
   return apiJson({ site: result.site, savedAt }, 200, origin, originAllowed);
 }
 
@@ -549,6 +770,12 @@ async function handleApi(
       return handleOverview(request, url, env, origin, originAllowed);
     case '/api/v1/site':
       return handleSite(request, env, origin, originAllowed);
+    case '/api/v1/admin/login':
+      return handleAdminLogin(request, env, origin, originAllowed);
+    case '/api/v1/admin/logout':
+      return handleAdminLogout(request, env, origin, originAllowed);
+    case '/api/v1/admin/logs':
+      return handleAdminLogs(request, url, env, origin, originAllowed);
     case '/api/v1/admin/site':
       return handleAdminSite(request, env, origin, originAllowed);
     case '/api/v1/tags':

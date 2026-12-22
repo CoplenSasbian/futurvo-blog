@@ -158,14 +158,13 @@ function contentImagesIntegration() {
 }
 
 export default defineConfig({
-  site: SITE_URL,
   output: 'static',
   outDir,
   vite: {
     server: {
       proxy: {
-        '/api': { target: DEV_WORKER_ORIGIN, changeOrigin: false },
-        '/go': { target: DEV_WORKER_ORIGIN, changeOrigin: false },
+        '/api': { target: DEV_WORKER_ORIGIN, changeOrigin: true },
+        '/go': { target: DEV_WORKER_ORIGIN, changeOrigin: true },
       },
     },
   },

@@ -16,7 +16,7 @@ let kv: KVNamespace;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
-  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql'];
+  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql'];
   for (const file of files) {
     const sql = await readFile(path.join(migrationsDir, file), 'utf8');
     await db.prepare(sql.trim()).run();
@@ -82,7 +82,10 @@ beforeEach(async () => {
   await db.prepare('DELETE FROM views').run();
   await db.prepare('DELETE FROM link_clicks').run();
   await db.prepare('DELETE FROM tag_views').run();
+  await db.prepare('DELETE FROM admin_logs').run();
   await kv.delete('site:config');
+  const sessions = await kv.list({ prefix: 'admin:session:' });
+  for (const key of sessions.keys) await kv.delete(key.name);
 });
 
 describe('health', () => {
@@ -355,19 +358,27 @@ describe('tag views /api/v1/tags', () => {
   });
 });
 
-describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
+describe('site config (KV) and admin console APIs', () => {
   const validSite = {
     title: 'My Blog',
     description: 'A test blog',
     author: 'Author',
     url: 'https://blog.example.com/',
   };
-  const putSite = (site: unknown, token = 'test-admin-token') =>
+  const login = (password = 'test-admin-token', headers: Record<string, string> = {}) =>
+    request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ password }),
+    });
+  const putSite = (site: unknown, token: string) =>
     request('/api/v1/admin/site', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(site),
     });
+  const getLogs = (token: string, query = '') =>
+    request(`/api/v1/admin/logs${query}`, { headers: { Authorization: `Bearer ${token}` } });
 
   it('returns empty defaults before config is saved', async () => {
     const res = await request('/api/v1/site');
@@ -379,7 +390,40 @@ describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
     expect(wrongMethod.headers.get('Allow')).toBe('GET, OPTIONS');
   });
 
-  it('requires admin bearer token and rejects invalid payloads', async () => {
+  it('logs in to obtain a session token and records login logs with IP and geo fields', async () => {
+    const failed = await login('wrong-password');
+    expect(failed.status).toBe(401);
+    expect((await jsonBody(failed)).error.code).toBe('UNAUTHORIZED');
+
+    const res = await login('test-admin-token', {
+      'CF-Connecting-IP': '203.0.113.9',
+      'User-Agent': 'TestAgent/1.0',
+    });
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.token).toMatch(/^[a-f0-9]{64}$/);
+    expect(typeof body.expiresAt).toBe('string');
+    expect(await kv.get(`admin:session:${body.token}`)).toContain(body.expiresAt);
+
+    const logsRes = await getLogs(body.token);
+    expect(logsRes.status).toBe(200);
+    const logsBody = await jsonBody(logsRes);
+    expect(logsBody.logs.length).toBeGreaterThanOrEqual(2);
+    const latest = logsBody.logs[0];
+    expect(latest.action).toBe('login');
+    expect(latest.ip).toBe('203.0.113.9');
+    expect(latest.userAgent).toBe('TestAgent/1.0');
+    expect(typeof latest.country).toBe('string');
+    expect(typeof latest.region).toBe('string');
+    expect(typeof latest.city).toBe('string');
+    expect(typeof latest.colo).toBe('string');
+    expect(typeof latest.timezone).toBe('string');
+    expect(latest.detail).toContain('授权令牌有效期至');
+    expect(JSON.stringify(logsBody)).not.toContain(body.token);
+    expect(logsBody.logs.some((entry: { action: string }) => entry.action === 'login_failed')).toBe(true);
+  });
+
+  it('protects admin operations with a valid session and rejects invalid payloads', async () => {
     const noAuth = await request('/api/v1/admin/site', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -388,9 +432,11 @@ describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
     expect(noAuth.status).toBe(401);
     expect((await jsonBody(noAuth)).error.code).toBe('UNAUTHORIZED');
 
-    const wrongToken = await putSite(validSite, 'wrong-token');
-    expect(wrongToken.status).toBe(401);
+    const rawToken = await putSite(validSite, 'test-admin-token');
+    expect(rawToken.status).toBe(401);
+    expect((await request('/api/v1/admin/logs')).status).toBe(401);
 
+    const token = (await jsonBody(await login())).token;
     for (const bad of [
       {},
       { title: '', description: '', author: '', url: 'https://blog.example.com' },
@@ -399,21 +445,26 @@ describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
       { title: 'T', author: 'a'.repeat(61), url: 'https://blog.example.com' },
       { title: 'T', url: 'https://blog.example.com/path?x=1' },
     ]) {
-      const res = await putSite(bad);
+      const res = await putSite(bad, token);
       expect(res.status).toBe(400);
       expect((await jsonBody(res)).error.code).toBe('INVALID_SITE_CONFIG');
     }
 
     const wrongMethod = await request('/api/v1/admin/site', {
-      headers: { Authorization: 'Bearer test-admin-token' },
+      headers: { Authorization: `Bearer ${token}` },
     });
     expect(wrongMethod.status).toBe(405);
     expect(wrongMethod.headers.get('Allow')).toBe('PUT, OPTIONS');
     expect((await jsonBody(await request('/api/v1/site'))).site.title).toBe('');
+
+    const badLimit = await getLogs(token, '?limit=0');
+    expect(badLimit.status).toBe(400);
+    expect((await jsonBody(badLimit)).error.code).toBe('INVALID_QUERY');
   });
 
-  it('saves normalized site info to KV and returns it publicly', async () => {
-    const saved = await putSite(validSite);
+  it('saves normalized site info to KV and appends site_update audit logs', async () => {
+    const token = (await jsonBody(await login())).token;
+    const saved = await putSite(validSite, token);
     expect(saved.status).toBe(200);
     const savedBody = await jsonBody(saved);
     expect(savedBody.site).toEqual({
@@ -424,11 +475,10 @@ describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
     });
     expect(typeof savedBody.savedAt).toBe('string');
     expect(JSON.parse((await kv.get('site:config')) ?? 'null')).toEqual(savedBody.site);
-
     expect((await jsonBody(await request('/api/v1/site'))).site).toEqual(savedBody.site);
 
     const updated = await jsonBody(
-      await putSite({ title: '  New  ', description: ' ', author: '', url: 'https://example.org/sub/' }),
+      await putSite({ title: '  New  ', description: ' ', author: '', url: 'https://example.org/sub/' }, token),
     );
     expect(updated.site).toEqual({
       title: 'New',
@@ -437,6 +487,50 @@ describe('site config (KV) /api/v1/site and /api/v1/admin/site', () => {
       url: 'https://example.org/sub',
     });
     expect((await jsonBody(await request('/api/v1/site'))).site.title).toBe('New');
+
+    const logs = await jsonBody(await getLogs(token, '?limit=10'));
+    const updates = logs.logs.filter((entry: { action: string }) => entry.action === 'site_update');
+    expect(updates.length).toBe(2);
+    expect(updates[0].detail).toBe('修改字段：title、description、author、url');
+    expect(typeof updates[0].ip).toBe('string');
+    expect(updates[0].action).toBe('site_update');
+  });
+
+  it('logs out, invalidates the session token and logs logout', async () => {
+    const token = (await jsonBody(await login())).token;
+    const logout = await request('/api/v1/admin/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(logout.status).toBe(200);
+    expect((await jsonBody(logout)).ok).toBe(true);
+    expect(await kv.get(`admin:session:${token}`)).toBeNull();
+    expect((await getLogs(token)).status).toBe(401);
+
+    const again = await request('/api/v1/admin/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(again.status).toBe(401);
+
+    const token2 = (await jsonBody(await login())).token;
+    const logs = await jsonBody(await getLogs(token2));
+    expect(logs.logs.some((entry: { action: string }) => entry.action === 'logout')).toBe(true);
+  });
+
+  it('rejects and removes expired sessions', async () => {
+    const fake = 'a'.repeat(64);
+    await kv.put(
+      `admin:session:${fake}`,
+      JSON.stringify({
+        createdAt: new Date(Date.now() - 2000).toISOString(),
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      }),
+    );
+    const res = await putSite(validSite, fake);
+    expect(res.status).toBe(401);
+    expect((await jsonBody(res)).error.code).toBe('UNAUTHORIZED');
+    expect(await kv.get(`admin:session:${fake}`)).toBeNull();
   });
 });
 
