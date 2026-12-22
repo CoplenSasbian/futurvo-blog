@@ -20,8 +20,10 @@ function isTemplateRepo() {
   try {
     const url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' })
       .trim()
-      .toLowerCase();
-    return url.includes(`github.com/${TEMPLATE_REPO.toLowerCase()}`);
+      .toLowerCase()
+      .replace(/\.git$/, '')
+      .replace(/\/$/, '');
+    return url.endsWith(`github.com/${TEMPLATE_REPO.toLowerCase()}`);
   } catch {
     return false;
   }
