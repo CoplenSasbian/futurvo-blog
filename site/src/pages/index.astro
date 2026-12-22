@@ -9,6 +9,13 @@ const posts = sortLatest(await loadPublishedPosts());
 const totalPages = getPageCount(posts.length, siteConfig.latestLimit);
 const pagePosts = getPageItems(posts, 1, siteConfig.latestLimit);
 const recentPosts = posts.slice(0, 5);
+const tagCounts = new Map<string, number>();
+for (const post of posts) {
+  for (const tag of post.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+}
+const allTags = [...tagCounts.keys()].sort(
+  (a, b) => (tagCounts.get(b) ?? 0) - (tagCounts.get(a) ?? 0) || a.localeCompare(b, 'zh-CN'),
+);
 ---
 
 <BaseLayout canonicalPath="/" page="home">
@@ -17,5 +24,8 @@ const recentPosts = posts.slice(0, 5);
     recentPosts={recentPosts}
     currentPage={1}
     totalPages={totalPages}
+    totalPosts={posts.length}
+    totalTags={allTags.length}
+    allTags={allTags}
   />
 </BaseLayout>

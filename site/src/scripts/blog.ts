@@ -791,7 +791,24 @@ function main(): void {
     return article;
   }
 
-  function renderHomeList(posts: ManifestPost[], currentPage: number): void {
+  function setUrlPage(pageNumber: number): void {
+    const url = new URL(window.location.href);
+    if (pageNumber > 1) url.searchParams.set('page', String(pageNumber));
+    else url.searchParams.delete('page');
+    window.history.replaceState(null, '', url);
+  }
+
+  function applyViews(views: Record<string, number> | null): void {
+    if (!views) return;
+    for (const element of document.querySelectorAll<HTMLElement>('[data-view-count]')) {
+      const slug = element.dataset.viewCount;
+      if (!slug || !Object.prototype.hasOwnProperty.call(views, slug)) continue;
+      const value = views[slug];
+      if (typeof value === 'number' && Number.isInteger(value) && value >= 0) element.textContent = String(value);
+    }
+  }
+
+  function renderHomeList(posts: ManifestPost[], currentPage: number, emptyMessage = '还没有文章。'): void {
     const list = document.querySelector<HTMLElement>('[data-post-list]');
     if (!list) return;
     const pagePosts = posts.slice(
@@ -802,7 +819,7 @@ function main(): void {
     if (pagePosts.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'empty-state';
-      empty.textContent = '还没有文章。';
+      empty.textContent = emptyMessage;
       list.append(empty);
       return;
     }
@@ -829,7 +846,7 @@ function main(): void {
     });
   }
 
-  function renderArchiveList(posts: ManifestPost[], currentPage: number): void {
+  function renderArchiveList(posts: ManifestPost[], currentPage: number, emptyMessage = '还没有文章。'): void {
     const container = document.querySelector<HTMLElement>('[data-archive-list]');
     if (!container) return;
     const pagePosts = posts.slice(
@@ -840,7 +857,7 @@ function main(): void {
     if (pagePosts.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'empty-state';
-      empty.textContent = '还没有文章。';
+      empty.textContent = emptyMessage;
       container.append(empty);
       return;
     }
@@ -885,24 +902,85 @@ function main(): void {
 
   async function initHome(): Promise<void> {
     const manifest = await loadManifest();
+    const posts = manifest ? [...manifest.values()] : [];
+    const filterForm = document.querySelector<HTMLFormElement>('[data-post-filter]');
+    const filterQ = filterForm?.querySelector<HTMLInputElement>('[data-filter-q]') ?? null;
+    const filterTag = filterForm?.querySelector<HTMLSelectElement>('[data-filter-tag]') ?? null;
+    const filterSummary = filterForm?.querySelector<HTMLElement>('[data-filter-summary]') ?? null;
+    const paginationNav = document.querySelector<HTMLElement>('[data-pagination="home"]');
     let currentPage = readRequestedPage();
+    let currentViews: Record<string, number> | null = null;
+    const filterState = { q: '', tag: '' };
 
-    if (manifest) {
-      const posts = [...manifest.values()];
-      const totalPages = Math.max(1, Math.ceil(posts.length / latestLimit));
-      currentPage = Math.min(currentPage, totalPages);
-      if (currentPage > 1) renderHomeList(posts, currentPage);
+    const applyHomeView = (): void => {
+      if (!manifest) return;
+      const q = filterState.q.trim().toLowerCase();
+      const tag = filterState.tag;
+      const filtered = posts.filter((post) => {
+        if (tag && !post.tags.includes(tag)) return false;
+        if (!q) return true;
+        return (
+          post.title.toLowerCase().includes(q) ||
+          post.summary.toLowerCase().includes(q) ||
+          post.slug.toLowerCase().includes(q) ||
+          post.tags.some((item) => item.toLowerCase().includes(q))
+        );
+      });
+      const hasFilter = q !== '' || tag !== '';
+      const totalPages = Math.max(1, Math.ceil(filtered.length / latestLimit));
+      currentPage = Math.min(Math.max(1, currentPage), totalPages);
+      renderHomeList(
+        filtered,
+        currentPage,
+        hasFilter ? '没有符合条件的文章，试试调整筛选条件。' : '还没有文章。',
+      );
+      if (filterSummary) {
+        filterSummary.textContent = hasFilter ? `找到 ${filtered.length} 篇文章` : `共 ${posts.length} 篇文章`;
+      }
       renderPagination('home', currentPage, totalPages);
       updatePageMeta();
-    }
+      applyViews(currentViews);
+    };
 
-    const elements = [...document.querySelectorAll<HTMLElement>('[data-view-count]')];
-    const slugs: string[] = [];
-    for (const element of elements) {
-      const slug = element.dataset.viewCount;
-      if (slug && !slugs.includes(slug)) slugs.push(slug);
-    }
+    if (manifest) applyHomeView();
+    filterQ?.addEventListener('input', () => {
+      filterState.q = filterQ.value;
+      currentPage = 1;
+      setUrlPage(1);
+      applyHomeView();
+    });
+    filterTag?.addEventListener('change', () => {
+      filterState.tag = filterTag.value;
+      currentPage = 1;
+      setUrlPage(1);
+      applyHomeView();
+    });
+    filterForm?.addEventListener('reset', (event) => {
+      event.preventDefault();
+      if (filterQ) filterQ.value = '';
+      if (filterTag) filterTag.value = '';
+      filterState.q = '';
+      filterState.tag = '';
+      currentPage = 1;
+      setUrlPage(1);
+      applyHomeView();
+    });
+    paginationNav?.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest('a');
+      if (!link) return;
+      const url = new URL(link.href, window.location.href);
+      const pageParam = Number(url.searchParams.get('page'));
+      if (!Number.isInteger(pageParam) || pageParam < 1) return;
+      event.preventDefault();
+      currentPage = pageParam;
+      setUrlPage(currentPage);
+      applyHomeView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
 
+    const slugs = posts.map((post) => post.slug).slice(0, 100);
     let overview: OverviewData | null = null;
     try {
       const query = new URLSearchParams();
@@ -920,14 +998,8 @@ function main(): void {
       renderTags(null, manifest, true);
       return;
     }
-    for (const element of elements) {
-      const slug = element.dataset.viewCount;
-      if (!slug) continue;
-      const value = Object.prototype.hasOwnProperty.call(overview.views, slug)
-        ? overview.views[slug]
-        : 0;
-      if (isNonNegativeInteger(value)) element.textContent = String(value);
-    }
+    currentViews = overview.views;
+    applyViews(currentViews);
     renderHot(overview.hot, manifest, false);
     renderTags(overview.tags, manifest, false);
   }
@@ -936,12 +1008,75 @@ function main(): void {
     const manifest = await loadManifest();
     if (!manifest) return;
     const posts = sortArchivePosts([...manifest.values()]);
-    const totalPages = Math.max(1, Math.ceil(posts.length / archivePageSize));
+    const filterForm = document.querySelector<HTMLFormElement>('[data-archive-filter]');
+    const filterQ = filterForm?.querySelector<HTMLInputElement>('[data-filter-q]') ?? null;
+    const filterTag = filterForm?.querySelector<HTMLSelectElement>('[data-filter-tag]') ?? null;
+    const filterSummary = filterForm?.querySelector<HTMLElement>('[data-filter-summary]') ?? null;
+    const paginationNav = document.querySelector<HTMLElement>('[data-pagination="archive"]');
     let currentPage = readRequestedPage();
-    currentPage = Math.min(currentPage, totalPages);
-    if (currentPage > 1) renderArchiveList(posts, currentPage);
-    renderPagination('archive', currentPage, totalPages);
-    updatePageMeta();
+    const filterState = { q: '', tag: '' };
+
+    const applyArchiveView = (): void => {
+      const q = filterState.q.trim().toLowerCase();
+      const tag = filterState.tag;
+      const filtered = posts.filter((post) => {
+        if (tag && !post.tags.includes(tag)) return false;
+        if (!q) return true;
+        return (
+          post.title.toLowerCase().includes(q) ||
+          post.summary.toLowerCase().includes(q) ||
+          post.slug.toLowerCase().includes(q) ||
+          post.tags.some((item) => item.toLowerCase().includes(q))
+        );
+      });
+      const hasFilter = q !== '' || tag !== '';
+      const totalPages = Math.max(1, Math.ceil(filtered.length / archivePageSize));
+      currentPage = Math.min(Math.max(1, currentPage), totalPages);
+      renderArchiveList(filtered, currentPage, hasFilter ? '没有符合条件的归档文章。' : '还没有文章。');
+      if (filterSummary) {
+        filterSummary.textContent = hasFilter ? `找到 ${filtered.length} 篇文章` : `共 ${posts.length} 篇文章`;
+      }
+      renderPagination('archive', currentPage, totalPages);
+      updatePageMeta();
+    };
+
+    applyArchiveView();
+    filterQ?.addEventListener('input', () => {
+      filterState.q = filterQ.value;
+      currentPage = 1;
+      setUrlPage(1);
+      applyArchiveView();
+    });
+    filterTag?.addEventListener('change', () => {
+      filterState.tag = filterTag.value;
+      currentPage = 1;
+      setUrlPage(1);
+      applyArchiveView();
+    });
+    filterForm?.addEventListener('reset', (event) => {
+      event.preventDefault();
+      if (filterQ) filterQ.value = '';
+      if (filterTag) filterTag.value = '';
+      filterState.q = '';
+      filterState.tag = '';
+      currentPage = 1;
+      setUrlPage(1);
+      applyArchiveView();
+    });
+    paginationNav?.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest('a');
+      if (!link) return;
+      const url = new URL(link.href, window.location.href);
+      const pageParam = Number(url.searchParams.get('page'));
+      if (!Number.isInteger(pageParam) || pageParam < 1) return;
+      event.preventDefault();
+      currentPage = pageParam;
+      setUrlPage(currentPage);
+      applyArchiveView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }
 
   async function initArticle(): Promise<void> {
@@ -952,6 +1087,32 @@ function main(): void {
       alreadyViewed = window.sessionStorage.getItem(storageKey) !== null;
     } catch {
       alreadyViewed = false;
+    }
+
+    const progressBar = document.querySelector<HTMLElement>('[data-reading-progress] > span');
+    const articleElement = document.querySelector<HTMLElement>('.article');
+    if (progressBar && articleElement) {
+      let progressTicking = false;
+      const updateProgress = (): void => {
+        const rect = articleElement.getBoundingClientRect();
+        const total = rect.height - window.innerHeight;
+        const scrolled = Math.min(Math.max(-rect.top, 0), Math.max(total, 1));
+        const ratio = total > 0 ? scrolled / total : 1;
+        progressBar.style.transform = `scaleX(${Math.min(1, Math.max(0, ratio))})`;
+        progressTicking = false;
+      };
+      window.addEventListener(
+        'scroll',
+        () => {
+          if (!progressTicking) {
+            progressTicking = true;
+            window.requestAnimationFrame(updateProgress);
+          }
+        },
+        { passive: true },
+      );
+      window.addEventListener('resize', updateProgress, { passive: true });
+      updateProgress();
     }
 
     const manifest = await loadManifest();

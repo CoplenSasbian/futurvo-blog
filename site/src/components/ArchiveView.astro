@@ -4,13 +4,40 @@ import type { Post } from '../lib/core';
 interface Props {
   groups: Array<{ year: number; posts: Post[] }>;
   totalPages: number;
+  totalPosts: number;
+  allTags: string[];
 }
 
-const { groups, totalPages } = Astro.props;
+const { groups, totalPages, totalPosts, allTags } = Astro.props;
 ---
 
 <div class="archive-page">
-  <h1 class="section-heading">归档</h1>
+  <div class="archive-head">
+    <div>
+      <p class="page-eyebrow">ARCHIVE</p>
+      <h1 class="section-heading">归档</h1>
+    </div>
+    <span class="archive-count">{totalPosts} 篇文章</span>
+  </div>
+  <form class="post-filter" data-archive-filter role="search">
+    <div class="filter-field filter-search">
+      <span class="filter-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      </span>
+      <input type="search" name="q" placeholder="搜索归档文章…" aria-label="搜索归档文章" data-filter-q autocomplete="off" />
+    </div>
+    <div class="filter-field filter-select">
+      <span class="filter-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13 11 4H4v7l9 9 7-7Z"></path><circle cx="8" cy="8" r="1.5"></circle></svg>
+      </span>
+      <select name="tag" data-filter-tag aria-label="按标签筛选">
+        <option value="">全部标签</option>
+        {allTags.map((tag) => <option value={tag}>{tag}</option>)}
+      </select>
+    </div>
+    <button class="filter-reset" type="reset">重置</button>
+    <p class="filter-summary" data-filter-summary>共 {totalPosts} 篇文章</p>
+  </form>
   <div data-archive-list>
     {groups.length > 0 ? (
       groups.map((group) => (
@@ -38,3 +65,4 @@ const { groups, totalPages } = Astro.props;
     hidden
   ></nav>
 </div>
+
