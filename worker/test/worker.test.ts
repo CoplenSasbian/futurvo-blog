@@ -16,7 +16,7 @@ let kv: KVNamespace;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
-  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql'];
+  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql', '0006_visitors.sql'];
   for (const file of files) {
     const sql = await readFile(path.join(migrationsDir, file), 'utf8');
     await db.prepare(sql.trim()).run();
@@ -83,6 +83,7 @@ beforeEach(async () => {
   await db.prepare('DELETE FROM link_clicks').run();
   await db.prepare('DELETE FROM tag_views').run();
   await db.prepare('DELETE FROM admin_logs').run();
+  await db.prepare('DELETE FROM visitors').run();
   await kv.delete('site:config');
   const sessions = await kv.list({ prefix: 'admin:session:' });
   for (const key of sessions.keys) await kv.delete(key.name);
@@ -840,6 +841,69 @@ describe('link clicks API', () => {
     });
     expect(blocked.status).toBe(403);
     expect((await jsonBody(blocked)).error.code).toBe('ORIGIN_NOT_ALLOWED');
+  });
+});
+
+describe('visitors /api/v1/visit and /api/v1/admin/visitors', () => {
+  const visit = (body: unknown, headers: Record<string, string> = {}) =>
+    request('/api/v1/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+
+  it('records unique visitors by fingerprint, visits, IP, geo fields and path', async () => {
+    const fp = 'a'.repeat(16);
+    const fp2 = 'b'.repeat(16);
+    let res = await visit(
+      { fingerprint: fp.toUpperCase(), path: '/page/welcome.html' },
+      { 'CF-Connecting-IP': '198.51.100.10', 'User-Agent': 'VisitorAgent/1.0' },
+    );
+    expect(res.status).toBe(200);
+    expect((await jsonBody(res)).ok).toBe(true);
+    await visit({ fingerprint: fp, path: '/archive.html' }, { 'CF-Connecting-IP': '198.51.100.11' });
+    await visit({ fingerprint: fp2, path: '/' });
+
+    for (const bad of [{}, { fingerprint: 'xyz' }, { fingerprint: fp, path: 'x'.repeat(201) }]) {
+      res = await visit(bad);
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_VISIT');
+    }
+
+    expect((await request('/api/v1/admin/visitors')).status).toBe(401);
+    const token = (await jsonBody(
+      await request('/api/v1/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'test-admin-token' }),
+      }),
+    )).token;
+    const getVisitors = (query = '') =>
+      request(`/api/v1/admin/visitors${query}`, { headers: { Authorization: `Bearer ${token}` } });
+
+    const all = await jsonBody(await getVisitors());
+    expect(all.pagination).toEqual({ page: 1, pageSize: 20, total: 2, totalPages: 1 });
+    expect(all.totalVisits).toBe(3);
+    expect(all.visitors).toHaveLength(2);
+    expect(all.visitors[0].fingerprint).toBe(fp2);
+    const tracked = all.visitors.find((entry: { fingerprint: string }) => entry.fingerprint === fp);
+    expect(tracked.visits).toBe(2);
+    expect(tracked.ip).toBe('198.51.100.11');
+    expect(tracked.lastPath).toBe('/archive.html');
+    expect(typeof tracked.country).toBe('string');
+    expect(typeof tracked.region).toBe('string');
+    expect(typeof tracked.city).toBe('string');
+    expect(typeof tracked.timezone).toBe('string');
+
+    const page1 = await jsonBody(await getVisitors('?page=1&pageSize=1'));
+    expect(page1.pagination).toEqual({ page: 1, pageSize: 1, total: 2, totalPages: 2 });
+    expect(page1.visitors).toHaveLength(1);
+    const page2 = await jsonBody(await getVisitors('?page=2&pageSize=1'));
+    expect(page2.visitors[0].fingerprint).not.toBe(page1.visitors[0].fingerprint);
+
+    const badPage = await getVisitors('?page=0');
+    expect(badPage.status).toBe(400);
+    expect((await jsonBody(badPage)).error.code).toBe('INVALID_QUERY');
   });
 });
 

@@ -108,6 +108,76 @@ function parseSitePayload(payload: unknown): SiteInfo | null {
   return { title: site.title, description: site.description, author: site.author, url: site.url };
 }
 
+const VISITOR_FP_KEY = 'futurvo-blog:visitor-fp:v1';
+
+function hashFingerprint(value: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hex = (value: number) => (value >>> 0).toString(16).padStart(8, '0');
+  return hex(h1) + hex(h2);
+}
+
+function computeVisitorFingerprint(): string {
+  try {
+    const cached = window.localStorage.getItem(VISITOR_FP_KEY);
+    if (cached && /^[a-f0-9]{16,64}$/.test(cached)) return cached;
+  } catch {
+    // localStorage 不可用时继续计算
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  let canvasSignature = '';
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 280;
+    canvas.height = 60;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.textBaseline = 'top';
+      context.font = '16px Arial';
+      context.fillStyle = '#f60';
+      context.fillRect(0, 0, 280, 60);
+      context.fillStyle = '#069';
+      context.fillText('visitor-fingerprint', 8, 12);
+      canvasSignature = canvas.toDataURL();
+    }
+  } catch {
+    canvasSignature = '';
+  }
+  let timezone = '';
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  } catch {
+    timezone = '';
+  }
+  const parts = [
+    navigator.userAgent,
+    navigator.language,
+    (navigator.languages ?? []).join(','),
+    nav.platform ?? '',
+    String(nav.hardwareConcurrency ?? ''),
+    String(nav.deviceMemory ?? ''),
+    `${screen.width}x${screen.height}x${screen.colorDepth}`,
+    String(window.devicePixelRatio ?? ''),
+    timezone,
+    String(new Date().getTimezoneOffset()),
+    canvasSignature,
+  ];
+  const fingerprint = hashFingerprint(parts.join('|'));
+  try {
+    window.localStorage.setItem(VISITOR_FP_KEY, fingerprint);
+  } catch {
+    // 忽略存储异常
+  }
+  return fingerprint;
+}
+
 function parseManifest(payload: unknown): Map<string, ManifestPost> | null {
   if (!isPlainObject(payload) || !Array.isArray(payload.posts)) return null;
   const map = new Map<string, ManifestPost>();
@@ -237,6 +307,24 @@ function main(): void {
     })();
     inflightApiRequests.set(cacheKey, request);
     return request;
+  }
+
+  let visitTracked = false;
+  function trackVisit(): void {
+    if (visitTracked) return;
+    visitTracked = true;
+    try {
+      const fingerprint = computeVisitorFingerprint();
+      const path = window.location.pathname.slice(0, 200);
+      void fetch(`${apiBase}/api/v1/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fingerprint, path }),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch {
+      // 统计失败不影响页面
+    }
   }
 
   async function loadManifest(): Promise<Map<string, ManifestPost> | null> {
@@ -922,6 +1010,7 @@ function main(): void {
     renderTags(tags, manifest, failed || tags === null);
   }
 
+  trackVisit();
   if (page === 'home') {
     void initHome();
   } else if (page === 'article') {

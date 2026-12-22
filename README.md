@@ -387,6 +387,8 @@ pinned: false
 | POST | `/api/v1/admin/logout` | 退出登录：注销会话 token，写退出日志 |
 | GET | `/api/v1/admin/logs` | 操作日志：需要会话 token；分页参数 `?page=1&pageSize=20`（`pageSize` 1–100），返回 `logs` 与 `pagination: { page, pageSize, total, totalPages }`（含 IP、国家/地区/城市/机房/时区、User-Agent、详情） |
 | GET | `/api/v1/admin/stats` | 热度管理：需要会话 token；返回 `views`（展示阅读量）、`realViews`（真实阅读量）、`tags`（展示标签热度）、`realTags`（真实标签热度） |
+| POST | `/api/v1/visit` | 前台访客上报：body `{ "fingerprint": "...", "path": "/page/..." }`；按指纹 upsert 到 `visitors` 表（记录访问次数、首末访问时间、IP、Cloudflare 地域、User-Agent、最近路径） |
+| GET | `/api/v1/admin/visitors` | 访客统计：需要会话 token；`?page=1&pageSize=20` 服务端分页，返回 `visitors`、`pagination { page, pageSize, total, totalPages }`、`totalVisits` |
 | PUT | `/api/v1/admin/stats` | 热度管理：需要会话 token；body `{ "views": { "slug": N }, "tags": { "标签": N } }`，**只修改展示列**，真实列保持不变；写入 `stats_update` 审计日志 |
 | PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要会话 token `Authorization: Bearer <token>`；body 为 `{ title, description, author, url }`；修改写入审计日志 |
 | GET | `/api/v1/overview` | 批量查询 slug 阅读量，并返回热点排行与热门标签；首页一次请求拿到全部动态数据；不递增 |
@@ -404,6 +406,7 @@ pinned: false
 - 首页只发一次 `GET /api/v1/overview?slugs=...&hot=10&tags=8`，响应里的 `views`、`hot`、`tags` 覆盖全部动态内容；文章页的 `POST /api/v1/views` 也会返回 `tags`。
 - 动态数据在浏览器本地按 60 秒 TTL 缓存（localStorage，请求失败时回退到过期缓存，写操作成功后清空缓存），并发重复请求会合并，刷新页面不会重复请求 API。
 - 标签阅读量来自 `POST /api/v1/views` 随文章传入的 `tags`；没有阅读数据的标签会回退为按文章数排序的「推荐标签」。
+- 访客统计：前台每个页面加载时用浏览器特征（UA、语言、平台、屏幕、时区、Canvas 等）在本地计算 16 位十六进制哈希作为指纹（缓存在 localStorage），连同当前路径 POST 到 `/api/v1/visit`；Worker 按指纹去重统计独立游客数并累计访问次数，同时记录 IP 与 Cloudflare 地域信息。后台「访客统计」页分页查看，不保存 Cookie。
 - 热度分「真实值」与「展示值」：每次真实阅读会让两列同时 +1；后台「热度管理」只能修改展示列，首页热点文章/热门标签永远按展示列排序，真实列只读。文章与标签的真实值分别存在 `views.real_views`、`tag_views.real_views`。
 - Worker 校验 `Origin`（`vars.ALLOWED_ORIGINS`）；带不允许 Origin 的 API 请求返回 403 `ORIGIN_NOT_ALLOWED`；不带 Origin 的 curl/服务端请求允许。前端同源请求不需要 CORS。
 - API 响应包含 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Vary: Origin`；所有 D1 查询参数绑定。

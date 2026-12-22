@@ -145,6 +145,14 @@
       .a-pager-btn:disabled { opacity: 0.45; cursor: default; }
       .a-pager-status { font-size: 12px; color: #6b7280; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .a-stat-empty { padding: 20px; text-align: center; color: var(--a-muted); font-size: 13px; }
+      /* 访客统计 */
+      .a-visit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; max-width: 1080px; margin: 0 0 20px; }
+      .a-visit-card { padding: 20px 22px; background: #fff; border: 1px solid var(--a-line); border-radius: 14px; box-shadow: 0 16px 40px -30px rgb(15 23 42 / 0.35); }
+      .a-visit-label { color: #6b7280; font-size: 12px; font-weight: 600; }
+      .a-visit-value { margin: 4px 0 2px; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+      .a-visit-sub { color: #9ca3af; font-size: 11px; }
+      .a-fp { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: #374151; white-space: nowrap; }
+      .a-visit-path { color: #374151; font-size: 12px; word-break: break-all; }
       /* 操作日志 */
       .a-logs-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 14px; }
       .a-logs-toolbar .a-status { min-height: 0; }
@@ -224,8 +232,10 @@
             <span class="a-nav-main"><span class="a-dot"></span>操作日志</span>
             <span class="a-badge" id="log-count">0</span>
           </button>
+          <button type="button" class="a-nav-item" data-admin-view="visitors">
+            <span class="a-nav-main"><span class="a-dot"></span>访客统计</span>
+          </button>
           <span class="a-nav-item is-disabled"><span>内容管理</span><span>即将上线</span></span>
-          <span class="a-nav-item is-disabled"><span>数据概览</span><span>即将上线</span></span>
         </nav>
         <div class="a-side-foot">
           <a href="/">← 返回站点首页</a>
@@ -328,6 +338,45 @@
               </div>
             </section>
           </div>
+        </div>
+
+        <div class="a-view" id="view-visitors" data-view="visitors" hidden>
+          <div class="a-top">
+            <div>
+              <p class="a-eyebrow">TRAFFIC / VISITORS</p>
+              <h1>访客统计</h1>
+            </div>
+            <span class="a-pill">浏览器指纹去重 · 服务端分页</span>
+          </div>
+          <p class="a-lead">前台每个页面加载都会上报浏览器指纹（本地计算的哈希）、当前路径与访问 IP / 地域。相同指纹记为同一位游客，只增加访问次数。</p>
+          <div class="a-visit-cards">
+            <div class="a-visit-card">
+              <div class="a-visit-label">独立游客数</div>
+              <div class="a-visit-value" id="visitors-total">—</div>
+              <div class="a-visit-sub">按浏览器指纹去重</div>
+            </div>
+            <div class="a-visit-card">
+              <div class="a-visit-label">总访问次数</div>
+              <div class="a-visit-value" id="visits-total">—</div>
+              <div class="a-visit-sub">前台页面加载次数</div>
+            </div>
+          </div>
+          <div class="a-logs-toolbar">
+            <button class="a-btn a-btn-ghost" type="button" id="visitors-refresh">刷新访客</button>
+            <p class="a-status" id="visitors-status" role="status"></p>
+            <div class="a-pager">
+              <button class="a-pager-btn" type="button" id="visitors-prev">上一页</button>
+              <span class="a-pager-status" id="visitors-page"></span>
+              <button class="a-pager-btn" type="button" id="visitors-next">下一页</button>
+            </div>
+          </div>
+          <div class="a-table-wrap" id="visitors-table-wrap">
+            <table class="a-table">
+              <thead><tr><th>访客指纹</th><th>IP</th><th>地域</th><th>访问次数</th><th>最近访问</th><th>路径 / User-Agent</th></tr></thead>
+              <tbody id="visitors-body"></tbody>
+            </table>
+          </div>
+          <p class="a-logs-empty" id="visitors-empty" hidden>暂无访客记录。</p>
         </div>
 
         <div class="a-view" id="view-logs" data-view="logs" hidden>

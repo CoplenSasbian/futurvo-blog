@@ -13,6 +13,8 @@ import {
   parseTagLimitParam,
   parseTagsParam,
   parseTagsInput,
+  parseVisitorsPageParams,
+  validateVisitInput,
   validateLinkConfig,
   validateAdminStatsInput,
   validateSiteInfoInput,
@@ -55,6 +57,7 @@ type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'INVALID_SITE_CONFIG'
   | 'INVALID_STATS'
+  | 'INVALID_VISIT'
   | 'INVALID_JSON'
   | 'PAYLOAD_TOO_LARGE'
   | 'ORIGIN_NOT_ALLOWED'
@@ -71,6 +74,7 @@ const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   UNAUTHORIZED: '未授权：请检查管理令牌',
   INVALID_SITE_CONFIG: '站点配置格式不合法',
   INVALID_STATS: '热度数据格式不合法',
+  INVALID_VISIT: '访客信息格式不合法',
   INVALID_JSON: '请求体不是合法 JSON',
   PAYLOAD_TOO_LARGE: '请求体过大',
   ORIGIN_NOT_ALLOWED: '来源不被允许',
@@ -783,6 +787,130 @@ async function handleAdminStats(
   );
 }
 
+interface VisitorRow {
+  fingerprint: string;
+  visits: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  ip: string;
+  country: string;
+  region: string;
+  city: string;
+  colo: string;
+  timezone: string;
+  user_agent: string;
+  last_path: string;
+}
+
+async function handleVisit(
+  request: Request,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return methodNotAllowed('POST, OPTIONS', origin, originAllowed);
+  }
+  const body = await readJsonObjectBody(request);
+  if (!body.ok) {
+    if (body.code === 'PAYLOAD_TOO_LARGE') {
+      return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+    }
+    return apiError('INVALID_JSON', 400, origin, originAllowed);
+  }
+  const result = validateVisitInput(body.value);
+  if (!result.ok) return apiError('INVALID_VISIT', 400, origin, originAllowed);
+  const context = readAdminLogContext(request);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO visitors
+       (fingerprint, visits, first_seen_at, last_seen_at, ip, country, region, city, colo, timezone, user_agent, last_path)
+     VALUES (?1, 1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+     ON CONFLICT(fingerprint) DO UPDATE SET
+       visits = visits + 1,
+       last_seen_at = excluded.last_seen_at,
+       ip = excluded.ip,
+       country = excluded.country,
+       region = excluded.region,
+       city = excluded.city,
+       colo = excluded.colo,
+       timezone = excluded.timezone,
+       user_agent = excluded.user_agent,
+       last_path = excluded.last_path`,
+  )
+    .bind(
+      result.value.fingerprint,
+      now,
+      context.ip,
+      context.country,
+      context.region,
+      context.city,
+      context.colo,
+      context.timezone,
+      context.userAgent,
+      result.value.path,
+    )
+    .run();
+  return apiJson({ ok: true }, 200, origin, originAllowed);
+}
+
+async function handleAdminVisitors(
+  request: Request,
+  url: URL,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    return methodNotAllowed('GET, OPTIONS', origin, originAllowed);
+  }
+  const session = await getAdminSession(request, env);
+  if (!session) {
+    return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  }
+  const pageResult = parseVisitorsPageParams(url.searchParams);
+  if (!pageResult.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+  const { page: requestedPage, pageSize } = pageResult.value;
+  const totals = await env.DB.prepare(
+    'SELECT COUNT(*) AS total, COALESCE(SUM(visits), 0) AS totalVisits FROM visitors',
+  ).first<{ total: number; totalVisits: number }>();
+  const total = Number(totals?.total ?? 0);
+  const totalVisits = Number(totals?.totalVisits ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const result = await env.DB.prepare(
+    `SELECT fingerprint, visits, first_seen_at, last_seen_at, ip, country, region, city, colo, timezone, user_agent, last_path
+     FROM visitors ORDER BY last_seen_at DESC, fingerprint ASC LIMIT ? OFFSET ?`,
+  )
+    .bind(pageSize, (page - 1) * pageSize)
+    .all<VisitorRow>();
+  const visitors = (result.results ?? []).map((row) => ({
+    fingerprint: row.fingerprint,
+    visits: Number(row.visits),
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at,
+    ip: row.ip,
+    country: row.country,
+    region: row.region,
+    city: row.city,
+    colo: row.colo,
+    timezone: row.timezone,
+    userAgent: row.user_agent,
+    lastPath: row.last_path,
+  }));
+  return apiJson(
+    {
+      visitors,
+      pagination: { page, pageSize, total, totalPages },
+      totalVisits,
+      generatedAt: new Date().toISOString(),
+    },
+    200,
+    origin,
+    originAllowed,
+  );
+}
+
 async function handleTags(
   request: Request,
   url: URL,
@@ -897,6 +1025,8 @@ async function handleApi(
       return handleHealth(request, env, origin, originAllowed);
     case '/api/v1/overview':
       return handleOverview(request, url, env, origin, originAllowed);
+    case '/api/v1/visit':
+      return handleVisit(request, env, origin, originAllowed);
     case '/api/v1/site':
       return handleSite(request, env, origin, originAllowed);
     case '/api/v1/admin/login':
@@ -907,6 +1037,8 @@ async function handleApi(
       return handleAdminLogs(request, url, env, origin, originAllowed);
     case '/api/v1/admin/stats':
       return handleAdminStats(request, env, origin, originAllowed);
+    case '/api/v1/admin/visitors':
+      return handleAdminVisitors(request, url, env, origin, originAllowed);
     case '/api/v1/admin/site':
       return handleAdminSite(request, env, origin, originAllowed);
     case '/api/v1/tags':

@@ -1,10 +1,15 @@
 export {};
 
-type AdminView = 'site' | 'stats' | 'logs';
+type AdminView = 'site' | 'stats' | 'logs' | 'visitors';
 interface SiteInfo { title: string; description: string; author: string; url: string; }
 interface AdminLog { id: number; action: string; ip: string; country: string; region: string; city: string; colo: string; timezone: string; userAgent: string; detail: string; createdAt: string; }
 interface StoredSession { token: string; expiresAt: string; }
 interface ManifestPost { slug: string; title: string; tags: string[]; }
+interface VisitorItem {
+  fingerprint: string; visits: number; firstSeenAt: string; lastSeenAt: string;
+  ip: string; country: string; region: string; city: string; colo: string; timezone: string;
+  userAgent: string; lastPath: string;
+}
 
 const SESSION_KEY = 'futurvo-blog:admin-session';
 const ACTION_LABELS: Record<string, string> = {
@@ -44,8 +49,21 @@ function initAdmin(): void {
   const logsPrev = $('logs-prev') as HTMLButtonElement;
   const logsNext = $('logs-next') as HTMLButtonElement;
   const logsPageEl = $('logs-page');
+  const viewVisitors = $('view-visitors');
+  const visitorsTotal = $('visitors-total');
+  const visitsTotal = $('visits-total');
+  const visitorsRefresh = $('visitors-refresh') as HTMLButtonElement;
+  const visitorsStatus = $('visitors-status');
+  const visitorsPageEl = $('visitors-page');
+  const visitorsPrev = $('visitors-prev') as HTMLButtonElement;
+  const visitorsNext = $('visitors-next') as HTMLButtonElement;
+  const visitorsBody = $('visitors-body') as HTMLTableSectionElement;
+  const visitorsEmpty = $('visitors-empty');
+  const visitorsTableWrap = $('visitors-table-wrap');
   const LOGS_PAGE_SIZE = 20;
   let logsPage = 1;
+  const VISITORS_PAGE_SIZE = 20;
+  let visitorsPage = 1;
   const navButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-admin-view]')];
   const viewSite = $('view-site');
   const viewLogs = $('view-logs');
@@ -258,6 +276,108 @@ function initAdmin(): void {
     }
   }
 
+  function renderVisitors(
+    visitors: VisitorItem[],
+    total: number,
+    totalVisits: number,
+    page: number,
+    totalPages: number,
+  ): void {
+    visitorsTotal.textContent = String(total);
+    visitsTotal.textContent = String(totalVisits);
+    visitorsBody.replaceChildren();
+    if (visitors.length === 0) {
+      visitorsEmpty.hidden = false;
+      visitorsTableWrap.hidden = true;
+    } else {
+      visitorsEmpty.hidden = true;
+      visitorsTableWrap.hidden = false;
+      for (const visitor of visitors) {
+        const row = document.createElement('tr');
+        const fpCell = document.createElement('td');
+        const fp = document.createElement('span');
+        fp.className = 'a-fp';
+        fp.textContent = visitor.fingerprint;
+        fpCell.append(fp);
+        const ipCell = document.createElement('td');
+        const ip = document.createElement('span');
+        ip.className = 'a-log-ip';
+        ip.textContent = visitor.ip || '—';
+        ipCell.append(ip);
+        const geoCell = document.createElement('td');
+        const geo = document.createElement('div');
+        geo.className = 'a-log-geo';
+        geo.textContent = [visitor.country, visitor.region, visitor.city].filter(Boolean).join(' / ') || '—';
+        const extra = [visitor.colo, visitor.timezone].filter(Boolean).join(' · ');
+        if (extra) {
+          const small = document.createElement('small');
+          small.textContent = extra;
+          geo.append(small);
+        }
+        geoCell.append(geo);
+        const visitsCell = document.createElement('td');
+        visitsCell.textContent = String(visitor.visits);
+        const seenCell = document.createElement('td');
+        const seen = document.createElement('div');
+        seen.className = 'a-log-time';
+        seen.textContent = formatTime(visitor.lastSeenAt);
+        seenCell.append(seen);
+        const first = document.createElement('div');
+        first.className = 'a-log-ua';
+        first.textContent = `首次 ${formatTime(visitor.firstSeenAt)}`;
+        seenCell.append(first);
+        const pathCell = document.createElement('td');
+        const pathEl = document.createElement('div');
+        pathEl.className = 'a-visit-path';
+        pathEl.textContent = visitor.lastPath || '—';
+        pathCell.append(pathEl);
+        if (visitor.userAgent) {
+          const ua = document.createElement('div');
+          ua.className = 'a-log-ua';
+          ua.textContent = visitor.userAgent;
+          pathCell.append(ua);
+        }
+        row.append(fpCell, ipCell, geoCell, visitsCell, seenCell, pathCell);
+        visitorsBody.append(row);
+      }
+    }
+    visitorsPageEl.textContent = `第 ${page} / ${totalPages} 页 · 共 ${total} 位游客`;
+    visitorsPrev.disabled = page <= 1;
+    visitorsNext.disabled = page >= totalPages;
+  }
+
+  async function loadVisitors(): Promise<void> {
+    if (!currentToken) return;
+    setMessage(visitorsStatus, '正在加载访客…');
+    try {
+      const response = await adminFetch(`/api/v1/admin/visitors?page=${visitorsPage}&pageSize=${VISITORS_PAGE_SIZE}`);
+      if (!response.ok) {
+        if (response.status !== 401) setMessage(visitorsStatus, `读取访客失败（HTTP ${response.status}）`, 'error');
+        return;
+      }
+      const payload = (await response.json()) as {
+        visitors?: unknown;
+        pagination?: { page?: unknown; totalPages?: unknown; total?: unknown };
+        totalVisits?: unknown;
+      } | null;
+      const visitors = payload?.visitors;
+      if (!Array.isArray(visitors)) {
+        setMessage(visitorsStatus, '读取访客失败：响应格式不正确', 'error');
+        return;
+      }
+      const pagination = payload?.pagination ?? {};
+      const total = typeof pagination.total === 'number' ? pagination.total : visitors.length;
+      const totalPages = typeof pagination.totalPages === 'number' && pagination.totalPages >= 1 ? pagination.totalPages : 1;
+      const page = typeof pagination.page === 'number' && pagination.page >= 1 ? pagination.page : 1;
+      const totalVisits = typeof payload?.totalVisits === 'number' ? payload.totalVisits : 0;
+      visitorsPage = page;
+      renderVisitors(visitors as VisitorItem[], total, totalVisits, page, totalPages);
+      setMessage(visitorsStatus, '');
+    } catch {
+      setMessage(visitorsStatus, '读取访客失败：网络或接口不可用', 'error');
+    }
+  }
+
   function switchView(view: AdminView): void {
     currentView = view;
     for (const button of navButtons) {
@@ -269,10 +389,12 @@ function initAdmin(): void {
     viewSite.hidden = view !== 'site';
     viewStats.hidden = view !== 'stats';
     viewLogs.hidden = view !== 'logs';
-    const titles: Record<AdminView, string> = { site: '站点信息', stats: '热度管理', logs: '操作日志' };
+    viewVisitors.hidden = view !== 'visitors';
+    const titles: Record<AdminView, string> = { site: '站点信息', stats: '热度管理', logs: '操作日志', visitors: '访客统计' };
     document.title = `${titles[view]} · 站点后台`;
     if (view === 'logs') void loadLogs();
     if (view === 'stats') void loadStats();
+    if (view === 'visitors') void loadVisitors();
   }
 
   function toCountMap(value: unknown): Record<string, number> {
@@ -709,10 +831,21 @@ function initAdmin(): void {
     const name = input.dataset.statTag;
     if (name) statsTagValues[name] = input.value;
   });
+  visitorsRefresh.addEventListener('click', () => { void loadVisitors(); });
+  visitorsPrev.addEventListener('click', () => {
+    if (visitorsPage > 1) {
+      visitorsPage -= 1;
+      void loadVisitors();
+    }
+  });
+  visitorsNext.addEventListener('click', () => {
+    visitorsPage += 1;
+    void loadVisitors();
+  });
   for (const button of navButtons) {
     button.addEventListener('click', () => {
       const view = button.dataset.adminView;
-      switchView(view === 'logs' ? 'logs' : view === 'stats' ? 'stats' : 'site');
+      switchView(view === 'logs' || view === 'stats' || view === 'visitors' ? view : 'site');
     });
   }
   logoutButton.addEventListener('click', () => {

@@ -252,6 +252,24 @@ export function validateAdminStatsInput(
   };
 }
 
+export function parseVisitorsPageParams(params: URLSearchParams): AdminLogPageResult {
+  return parseAdminLogPageParams(params);
+}
+
+export interface VisitInput {
+  fingerprint: string;
+  path: string;
+}
+
+export function validateVisitInput(value: unknown): { ok: true; value: VisitInput } | { ok: false } {
+  if (!isPlainObject(value)) return { ok: false };
+  const fingerprint = typeof value.fingerprint === 'string' ? value.fingerprint.trim().toLowerCase() : '';
+  if (!/^[a-f0-9]{16,64}$/.test(fingerprint)) return { ok: false };
+  const rawPath = value.path === undefined ? '' : value.path;
+  if (typeof rawPath !== 'string' || rawPath.length > 200 || hasControlChars(rawPath)) return { ok: false };
+  return { ok: true, value: { fingerprint, path: rawPath.trim() } };
+}
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
