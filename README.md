@@ -350,6 +350,21 @@ npm test
 - Worker 测试：`worker/test/worker.test.ts` 使用 Miniflare + 本地 D1 应用 `worker/migrations/` 两个迁移，覆盖健康检查、overview/views、link-clicks、`/go` 提示页与 confirm 计数、并发自增、CORS、参数/请求体校验等。
 - 测试不依赖真实网络、真实 D1 或生产 Worker。
 
+## 公开仓库安全约定
+
+本仓库是公开模板，**任何提交都不得包含私有信息**：
+
+- 不要提交真实的 D1 `database_id`、Cloudflare Account ID / Zone ID、API Token、密码、`.env`、`.dev.vars` 或任何凭据。
+- `worker/wrangler.jsonc` 必须保持占位符：`YOUR_D1_DATABASE_ID`、`example.com` 域名、`blog.example.com/api/*` 与 `blog.example.com/go/*`；真实部署配置放在仓库外，或本机被 `.gitignore` 忽略的 `worker/wrangler.prod.jsonc`。
+- README、Worker 模板等文档和配置中不要写入真实站点域名，统一使用 `example.com` 占位符。
+- 不要提交本机绝对路径、真实邮箱或账号信息。
+
+`npm run check:public` 会扫描工作区并拦截上述内容；CI 会在每次 push / pull request 时运行它，失败直接阻断检查。提交前请先在本地执行：
+
+```bash
+npm run check:public
+```
+
 ## 故障排查
 
 - **同源 `/api/...` 返回 404 或 HTML 页面**：确认已执行 `npm run worker:deploy` 绑定 `blog.example.com/api/*` 与 `/go/*` 路由、`zone_name` 正确，且 Cloudflare 的 `blog` 记录为 Proxied；确认没有给站点域名设置 Worker 自定义域或整站路由。
