@@ -379,11 +379,12 @@ pinned: false
 
 3. 访问 `https://blog.example.com/go/vodka-releases`：先显示无脚本确认页（显示当前最终目标，不计数）；点击「继续访问」进入 `/go/vodka-releases/confirm`，Worker 原子增加点击量后 302 到最新目标。
 
+- 文章 Markdown 里的 `/go/<name>` 链接由构建阶段加上 `target="_blank"` 与 `rel="noopener noreferrer"`：点击后在新标签页打开确认页，点「继续访问」后在同一个新标签页完成 302 跳转，原文章标签保留；普通站内链接不受影响。
 - name 规则与 slug 相同：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。目标必须是绝对 `http://` 或 `https://` URL，禁止 `javascript:`、`data:`、相对路径、协议相对 URL。
 - 后台映射存 D1 `link_mappings` 表，优先于 `worker/src/links.json`；后者只保留为代码内置的静态兜底（模板示例只有 `example-link`），日常改目标不需要编辑它。
 - 停用后台映射后，该 name 不再跳转（提示页和确认页均返回 404），也不会回退到同名静态内置项；已有点击量保留，重新启用后恢复。更新目标 URL 不会改变启用状态，也不会重置点击量。
 - 删除后台映射后，该 name 会立即失效；如果 `links.json` 里仍有同名内置项，则会回退到内置目标。同名内置项被后台覆盖时，删除覆盖即可恢复内置目标。
-- 打开提示页本身不计数；未配置或非法 name 返回 404 提示页；`?url=` 等查询参数不会改变目标，避免开放重定向。每次新增、修改、删除都会写后台操作日志。
+- 打开提示页本身不计数；未配置或非法 name 返回 404 提示页；`?url=` 等查询参数不会改变目标，避免开放重定向。每次新增、修改、启停、删除都会写后台操作日志。
 - 新部署或升级模板后首次使用前，先执行 D1 迁移（新增 `0007_link_mappings.sql`、`0008_link_mapping_status.sql`）：`npx wrangler d1 migrations apply futurvo-blog-views-db --remote`，再运行 `npm run worker:deploy`。
 
 ## Worker API 概览

@@ -80,6 +80,7 @@ function rehypeAnnotateLinks() {
         if (kind === 'external' || kind === 'mapping') {
           node.properties.rel = 'noopener noreferrer';
           if (kind === 'mapping') {
+            node.properties.target = '_blank';
             node.properties['data-mapping-link'] = 'true';
           } else {
             node.properties['data-external-link'] = 'true';

@@ -320,9 +320,11 @@ describe('static build output', () => {
     expect(html).toMatch(
       /<a[^>]*href="https:\/\/example\.com\/out"[^>]*rel="noopener noreferrer"[^>]*data-external-link="true"|<a[^>]*data-external-link="true"[^>]*href="https:\/\/example\.com\/out"/,
     );
-    expect(html).toMatch(
-      /<a[^>]*href="\/go\/example-link"[^>]*rel="noopener noreferrer"[^>]*data-mapping-link="true"|<a[^>]*data-mapping-link="true"[^>]*href="\/go\/example-link"/,
-    );
+    const mappingLink = /<a[^>]*href="\/go\/example-link"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(mappingLink).not.toBe('');
+    expect(mappingLink).toContain('rel="noopener noreferrer"');
+    expect(mappingLink).toContain('target="_blank"');
+    expect(mappingLink).toContain('data-mapping-link="true"');
     const internalLink = new RegExp(`<a[^>]*href="${escapedSiteUrl}/archive\\.html"[^>]*>`).exec(html)?.[0] ?? '';
     expect(internalLink).not.toBe('');
     expect(internalLink).not.toContain('data-external-link');
