@@ -362,8 +362,8 @@ pinned: false
 ### 站外链接提示
 
 - host 与站点域名一致的绝对链接视为站内链接；相对路径、根路径、`#` 锚点、`mailto:`、`tel:` 不触发外链提示。
-- 其他绝对 http/https 链接由构建阶段标记 `data-external-link` 并加 `rel="noopener noreferrer"`。点击时前端先弹出跳转提示，显示完整目标 URL：取消/Esc 留在当前页，点击“继续访问”才导航。
-- 无 JS 时外链仍按原 href 直接打开；使用新标签/右键菜单打开可能绕过前端提示。
+- 其他绝对 http/https 链接由构建阶段标记 `data-external-link`，并加上 `target="_blank"`、`rel="noopener noreferrer"`。点击时前端先弹出跳转提示，显示完整目标 URL：取消/Esc 留在当前页，点击「继续访问」才在新标签页打开；原文章标签保留。
+- 无 JS 时外链按原 href 在新标签页直接打开；使用右键、中键或修饰键打开时会绕过前端提示。
 
 ### 短链映射（易变外链）
 

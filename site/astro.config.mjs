@@ -79,8 +79,8 @@ function rehypeAnnotateLinks() {
         const kind = classifyHref(node.properties.href);
         if (kind === 'external' || kind === 'mapping') {
           node.properties.rel = 'noopener noreferrer';
+          node.properties.target = '_blank';
           if (kind === 'mapping') {
-            node.properties.target = '_blank';
             node.properties['data-mapping-link'] = 'true';
           } else {
             node.properties['data-external-link'] = 'true';

@@ -317,9 +317,11 @@ describe('static build output', () => {
     expect(html).toContain('data-view-count="hello-world">—</span>');
     expect(html).toContain('application/ld+json');
 
-    expect(html).toMatch(
-      /<a[^>]*href="https:\/\/example\.com\/out"[^>]*rel="noopener noreferrer"[^>]*data-external-link="true"|<a[^>]*data-external-link="true"[^>]*href="https:\/\/example\.com\/out"/,
-    );
+    const externalLink = /<a[^>]*href="https:\/\/example\.com\/out"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(externalLink).not.toBe('');
+    expect(externalLink).toContain('rel="noopener noreferrer"');
+    expect(externalLink).toContain('target="_blank"');
+    expect(externalLink).toContain('data-external-link="true"');
     const mappingLink = /<a[^>]*href="\/go\/example-link"[^>]*>/.exec(html)?.[0] ?? '';
     expect(mappingLink).not.toBe('');
     expect(mappingLink).toContain('rel="noopener noreferrer"');
@@ -328,9 +330,11 @@ describe('static build output', () => {
     const internalLink = new RegExp(`<a[^>]*href="${escapedSiteUrl}/archive\\.html"[^>]*>`).exec(html)?.[0] ?? '';
     expect(internalLink).not.toBe('');
     expect(internalLink).not.toContain('data-external-link');
+    expect(internalLink).not.toContain('target="_blank"');
     const mailLink = /<a[^>]*href="mailto:hello@example\.com"[^>]*>/.exec(html)?.[0] ?? '';
     expect(mailLink).not.toBe('');
     expect(mailLink).not.toContain('data-external-link');
+    expect(mailLink).not.toContain('target="_blank"');
 
     expect(html).not.toContain('<script>window.__xss');
     expect(html).not.toMatch(/<img[^>]*onerror/i);

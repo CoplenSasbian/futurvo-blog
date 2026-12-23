@@ -633,7 +633,7 @@ function main(): void {
       dialog.close();
       if (!targetUrl) return;
       reportExternalClick(targetUrl);
-      window.location.assign(targetUrl);
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     });
 
     actions.append(cancelButton, continueButton);
