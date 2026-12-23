@@ -7,6 +7,9 @@ import { findLinkMappingTarget } from '../services/link-mappings';
 
 const linksValidation = validateLinkConfig(linksRaw);
 const linksConfig = linksValidation.ok ? linksValidation.config : null;
+const PROMPT_CLOSE_SCRIPT = 'document.getElementById("close-page").addEventListener("click",()=>window.close());';
+const PROMPT_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-SEs/8mrHIuB0XpLVXq0N7QwVk+3xVf4n6eUvS/CzfQc='; base-uri 'none'; form-action 'none'";
 
 function htmlPage(title: string, body: string): string {
   return `<!doctype html>
@@ -25,9 +28,10 @@ h1 { margin: 0 0 12px; font-size: 1.35rem; }
 p { margin: 0 0 16px; }
 .target { display: block; padding: 10px 12px; border-radius: 8px; background: #f0f2f5; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.92rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
-a { color: #0969da; }
+a, .link-button { color: #0969da; }
 .button { display: inline-block; padding: 8px 16px; border-radius: 8px; background: #0969da; color: #fff; text-decoration: none; }
-@media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } main { background: #161b22; border-color: #30363d; } .target { background: #21262d; } a { color: #58a6ff; } .button { background: #1f6feb; color: #fff; } }
+.link-button { padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
+@media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } main { background: #161b22; border-color: #30363d; } .target { background: #21262d; } a, .link-button { color: #58a6ff; } .button { background: #1f6feb; color: #fff; } }
 </style>
 </head>
 <body>
@@ -75,10 +79,12 @@ function goPromptResponse(key: string, target: string): Response {
 <code class="target">${escapeHtml(target)}</code>
 <div class="actions">
 <a class="button" href="/go/${safeKey}/confirm" rel="noopener noreferrer">继续访问</a>
-<a href="${HOME_URL}">返回首页</a>
-</div>`,
+<button class="link-button" type="button" id="close-page">关闭此页</button>
+</div>
+<script>${PROMPT_CLOSE_SCRIPT}</script>`,
     ),
     200,
+    { 'Content-Security-Policy': PROMPT_CSP },
   );
 }
 

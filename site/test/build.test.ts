@@ -343,8 +343,13 @@ describe('static build output', () => {
     const leavePage = readOutput(fixture, 'leave.html');
     expect(leavePage).toContain('即将离开蜉蝣');
     expect(leavePage).toContain('id="leave-message"');
+    expect(leavePage).toContain('你即将前往以下外部链接：');
+    expect(leavePage).toContain('<code class="target" id="leave-target" hidden>');
     expect(leavePage).toContain('id="leave-continue"');
     expect(leavePage).toContain('hidden');
+    expect(leavePage).toContain('id="leave-close"');
+    expect(leavePage).toContain('关闭此页');
+    expect(leavePage).not.toContain('返回首页');
     expect(leavePage).toMatch(/\[hidden\][^}]*\{[^}]*display:\s*none\s*!important/);
     expect(leavePage).toContain('noindex');
     expect(leavePage).not.toContain('https://example.com/out');

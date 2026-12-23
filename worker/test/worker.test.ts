@@ -758,14 +758,18 @@ describe('mapping links /go/<key>', () => {
     expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
-    expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    const csp = res.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("script-src 'sha256-SEs/8mrHIuB0XpLVXq0N7QwVk+3xVf4n6eUvS/CzfQc='");
     expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
     const html = await res.text();
     expect(html).toContain('href="/go/example-link/confirm"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain('https://example.com/');
-    expect(html).toContain('href="/"');
-    expect(html).not.toContain('<script');
+    expect(html).toContain('<code class="target">https://example.com/</code>');
+    expect(html).toContain('id="close-page"');
+    expect(html).toContain('关闭此页');
+    expect(html).not.toContain('返回首页');
+    expect(html).toContain('<script>document.getElementById("close-page").addEventListener("click",()=>window.close());</script>');
     expect(html).not.toContain('<iframe');
 
     const stats = await jsonBody(await request('/api/v1/link-clicks'));

@@ -362,8 +362,8 @@ pinned: false
 ### 站外链接提示
 
 - host 与站点域名一致的绝对链接视为站内链接；相对路径、根路径、`#` 锚点、`mailto:`、`tel:` 不触发外链提示。
-- 其他绝对 http/https 链接由构建阶段改写到本站确认页 `/leave.html?url=<编码后的原 URL>`，并标记 `data-external-link`、`data-external-url`，加上 `target="_blank"` 与 `rel="noopener noreferrer"`。点击后在新标签页打开本站提示页，点「继续访问」才在同一个新标签页跳转并上报点击，原文章标签保留。直链确认页只提示即将离开，不展示目标 URL。
-- `leave.html` 的脚本只接受合法的 http/https 目标；缺少或非法 `url` 参数时不会启用继续访问。旧的页内 `<dialog>` 提示已移除。
+- 其他绝对 http/https 链接由构建阶段改写到本站确认页 `/leave.html?url=<编码后的原 URL>`，并标记 `data-external-link`、`data-external-url`，加上 `target="_blank"` 与 `rel="noopener noreferrer"`。点击后在新标签页打开本站提示页，页面展示即将前往的目标 URL；点「继续访问」才在同一个新标签页跳转并上报点击，原文章标签保留。确认页提供「关闭此页」按钮。
+- `leave.html` 的脚本只接受合法的 http/https 目标；缺少或非法 `url` 参数时显示无效提示并隐藏继续访问按钮。旧的页内 `<dialog>` 提示已移除。
 
 ### 短链映射（易变外链）
 
@@ -377,9 +377,9 @@ pinned: false
 
 2. 登录 `/admin.html`，打开「短链映射」，填写名称（例如 `vodka-releases`）和真实目标 URL 后保存。列表支持按名称或目标 URL 搜索、按启用状态筛选、分页（默认每页 20 条）；已有映射可点「编辑」修改目标，也可启用、停用或删除。后台修改立即生效，点击统计继续按短链名称累计。
 
-3. 访问 `https://blog.example.com/go/vodka-releases`：先显示无脚本确认页（显示当前最终目标，不计数）；点击「继续访问」进入 `/go/vodka-releases/confirm`，Worker 原子增加点击量后 302 到最新目标。
+3. 访问 `https://blog.example.com/go/vodka-releases`：先显示确认页（展示当前最终目标，不计数），点「继续访问」进入 `/go/vodka-releases/confirm`，Worker 原子增加点击量后 302 到最新目标；「关闭此页」按钮只关闭当前新标签页。
 
-- 文章 Markdown 里的 `/go/<name>` 链接同样由构建阶段加上 `target="_blank"` 与 `rel="noopener noreferrer"`：点击后在新标签页打开确认页，点「继续访问」后在同一个新标签页完成 302 跳转，原文章标签保留。它与直链提示页的区别仅是：短链需要由 Worker 解析目标，因此确认页会展示解析后的最终 URL。
+- 文章 Markdown 里的 `/go/<name>` 链接同样由构建阶段加上 `target="_blank"` 与 `rel="noopener noreferrer"`：点击后在新标签页打开确认页，点「继续访问」后在同一个新标签页完成 302 跳转，原文章标签保留。两类确认页现在视觉与操作一致，都会展示最终 URL、提供「继续访问」与「关闭此页」；区别仅是目标来源：直链由 URL 参数传入，短链由 Worker 从 D1 解析。
 - name 规则与 slug 相同：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。目标必须是绝对 `http://` 或 `https://` URL，禁止 `javascript:`、`data:`、相对路径、协议相对 URL。
 - 后台映射存 D1 `link_mappings` 表，优先于 `worker/src/links.json`；后者只保留为代码内置的静态兜底（模板示例只有 `example-link`），日常改目标不需要编辑它。
 - 停用后台映射后，该 name 不再跳转（提示页和确认页均返回 404），也不会回退到同名静态内置项；已有点击量保留，重新启用后恢复。更新目标 URL 不会改变启用状态，也不会重置点击量。

@@ -29,11 +29,17 @@ function reportExternalClick(targetUrl: string): void {
 }
 
 const message = document.getElementById('leave-message');
+const targetElement = document.getElementById('leave-target');
 const continueLink = document.getElementById('leave-continue');
+const closeButton = document.getElementById('leave-close');
 const target = readTarget();
 
-if (message && continueLink instanceof HTMLAnchorElement) {
+closeButton?.addEventListener('click', () => window.close());
+
+if (message && targetElement && continueLink instanceof HTMLAnchorElement) {
   if (target) {
+    targetElement.textContent = target;
+    targetElement.hidden = false;
     continueLink.href = target;
     continueLink.hidden = false;
     continueLink.addEventListener('click', () => reportExternalClick(target));
