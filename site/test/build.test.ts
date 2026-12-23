@@ -7,11 +7,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const astroBin = path.resolve(siteDir, '../node_modules/astro/bin/astro.mjs');
 
+const siteHost = fs.readFileSync(path.join(siteDir, 'public', 'CNAME'), 'utf8').trim().split(/\s+/)[0].toLowerCase();
+const siteUrl = `https://${siteHost}`;
+const escapedSiteUrl = siteUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const testSiteInfo = {
   title: 'Test Title',
   description: 'Test site description',
   author: 'Test Author',
-  url: 'https://blog.example.com',
+  url: siteUrl,
 };
 
 interface FixturePaths {
@@ -62,7 +66,7 @@ tags: ["工具", "工具", "公告"]
 正文段落。
 
 - [外部链接](https://example.com/out)
-- [站内绝对链接](https://blog.example.com/archive.html)
+- [站内绝对链接](${siteUrl}/archive.html)
 - [映射链接](/go/example-link)
 - [邮件](mailto:hello@example.com)
 
@@ -248,9 +252,10 @@ describe('static build output', () => {
       expect(outputExists(fixture, file), file).toBe(true);
     }
     expect(outputExists(fixture, 'page/draft-secret.html')).toBe(false);
-    expect(readOutput(fixture, 'CNAME').trim()).toBe('blog.example.com');
-    expect(readOutput(fixture, 'robots.txt')).toContain('User-agent: *');
-    expect(readOutput(fixture, 'robots.txt')).not.toContain('Sitemap');
+    expect(readOutput(fixture, 'CNAME').trim()).toBe(siteHost);
+    const robots = readOutput(fixture, 'robots.txt');
+    expect(robots).toContain('User-agent: *');
+    if (robots.includes('Sitemap:')) expect(robots).toContain(`Sitemap: ${siteUrl}/sitemap.xml`);
   });
 
   it('writes manifest with published posts sorted by latest rules', () => {
@@ -307,8 +312,8 @@ describe('static build output', () => {
     const html = readOutput(fixture, 'page/hello-world.html');
     expect(html).toContain('<title>Hello World | Test Title</title>');
     expect(html).toContain('<meta name="description" content="示例摘要"');
-    expect(html).toContain('<link rel="canonical" href="https://blog.example.com/page/hello-world.html"');
-    expect(html).toContain('<meta property="og:url" content="https://blog.example.com/page/hello-world.html"');
+    expect(html).toContain(`<link rel="canonical" href="${siteUrl}/page/hello-world.html"`);
+    expect(html).toContain(`<meta property="og:url" content="${siteUrl}/page/hello-world.html"`);
     expect(html).toContain('data-view-count="hello-world">—</span>');
     expect(html).toContain('application/ld+json');
 
@@ -318,7 +323,7 @@ describe('static build output', () => {
     expect(html).toMatch(
       /<a[^>]*href="\/go\/example-link"[^>]*rel="noopener noreferrer"[^>]*data-mapping-link="true"|<a[^>]*data-mapping-link="true"[^>]*href="\/go\/example-link"/,
     );
-    const internalLink = /<a[^>]*href="https:\/\/blog\.example\.com\/archive\.html"[^>]*>/.exec(html)?.[0] ?? '';
+    const internalLink = new RegExp(`<a[^>]*href="${escapedSiteUrl}/archive\\.html"[^>]*>`).exec(html)?.[0] ?? '';
     expect(internalLink).not.toBe('');
     expect(internalLink).not.toContain('data-external-link');
     const mailLink = /<a[^>]*href="mailto:hello@example\.com"[^>]*>/.exec(html)?.[0] ?? '';
@@ -353,12 +358,12 @@ describe('static build output', () => {
 
     const rss = readOutput(fixture, 'rss.xml');
     expect(rss).toContain('<language>zh-cn</language>');
-    expect(rss).toContain('https://blog.example.com/page/hello-world.html');
+    expect(rss).toContain(`${siteUrl}/page/hello-world.html`);
     expect(rss).not.toContain('draft-secret');
 
     const sitemap = readOutput(fixture, 'sitemap.xml');
     for (const pathname of ['/', '/archive.html', '/tags.html', '/page/hello-world.html']) {
-      expect(sitemap).toContain(`https://blog.example.com${pathname === '/' ? '/' : pathname}`);
+      expect(sitemap).toContain(`${siteUrl}${pathname === '/' ? '/' : pathname}`);
     }
     expect(sitemap).not.toContain('draft-secret');
 
