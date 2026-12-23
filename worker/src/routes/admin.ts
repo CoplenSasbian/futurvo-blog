@@ -1,0 +1,19 @@
+import { Hono } from 'hono';
+import { honoHandler, type AppEnv } from '../http';
+import {
+  handleAdminLogin,
+  handleAdminLogout,
+  handleAdminLogs,
+  handleAdminSite,
+  handleAdminStats,
+  handleAdminVisitors,
+} from '../handlers/admin';
+
+export const adminRoutes = new Hono<AppEnv>();
+
+adminRoutes.all('/login', honoHandler(handleAdminLogin));
+adminRoutes.all('/logout', honoHandler(handleAdminLogout));
+adminRoutes.all('/logs', honoHandler(handleAdminLogs));
+adminRoutes.all('/site', honoHandler(handleAdminSite));
+adminRoutes.all('/stats', honoHandler(handleAdminStats));
+adminRoutes.all('/visitors', honoHandler(handleAdminVisitors));

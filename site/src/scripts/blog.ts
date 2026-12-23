@@ -31,6 +31,9 @@ declare global {
 const REQUEST_TIMEOUT_MS = 6000;
 const API_CACHE_TTL_MS = 60_000;
 const API_CACHE_PREFIX = 'futurvo-blog:api-cache:v1:';
+const STATE_CACHE_TTL_MS = 120_000;
+const SITE_CACHE_TTL_MS = 5 * 60_000;
+const SITE_CACHE_STORAGE_KEY = `${API_CACHE_PREFIX}site-info`;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -84,28 +87,48 @@ function parseTagArray(value: unknown): TagItem[] | null {
   return result;
 }
 
-function parsePostedViews(payload: unknown): { views: number; hot: HotItem[]; tags: TagItem[] | null } | null {
+function parsePostedViews(
+  payload: unknown,
+): { views: number; hot: HotItem[]; tags: TagItem[] | null; site: SiteInfo | null } | null {
   if (!isPlainObject(payload)) return null;
   if (!isNonNegativeInteger(payload.views)) return null;
   const hot = parseHotArray(payload.hot);
   if (!hot) return null;
   const tags = payload.tags === undefined ? null : parseTagArray(payload.tags);
   if (payload.tags !== undefined && !tags) return null;
-  return { views: payload.views, hot, tags };
+  const site = payload.site === undefined ? null : parseSiteValue(payload.site);
+  if (payload.site !== undefined && !site) return null;
+  return { views: payload.views, hot, tags, site };
 }
 
-function parseSitePayload(payload: unknown): SiteInfo | null {
-  if (!isPlainObject(payload) || !isPlainObject(payload.site)) return null;
-  const site = payload.site;
+function parseSiteValue(value: unknown): SiteInfo | null {
+  if (!isPlainObject(value)) return null;
   if (
-    typeof site.title !== 'string' ||
-    typeof site.description !== 'string' ||
-    typeof site.author !== 'string' ||
-    typeof site.url !== 'string'
+    typeof value.title !== 'string' ||
+    typeof value.description !== 'string' ||
+    typeof value.author !== 'string' ||
+    typeof value.url !== 'string'
   ) {
     return null;
   }
-  return { title: site.title, description: site.description, author: site.author, url: site.url };
+  return { title: value.title, description: value.description, author: value.author, url: value.url };
+}
+
+function parseSitePayload(payload: unknown): SiteInfo | null {
+  if (!isPlainObject(payload)) return null;
+  return parseSiteValue(payload.site);
+}
+
+function parseStatePayload(
+  payload: unknown,
+): { site: SiteInfo; overview: OverviewData | null } | null {
+  const site = parseSitePayload(payload);
+  if (!site || !isPlainObject(payload)) return null;
+  const hasOverview = 'views' in payload || 'hot' in payload || 'tags' in payload;
+  if (!hasOverview) return { site, overview: null };
+  const overview = parseOverview(payload);
+  if (!overview) return null;
+  return { site, overview };
 }
 
 const VISITOR_FP_KEY = 'futurvo-blog:visitor-fp:v1';
@@ -251,8 +274,8 @@ function main(): void {
     }
   }
 
-  function writeCachedApi(key: string, data: unknown): void {
-    const entry = { expiresAt: Date.now() + API_CACHE_TTL_MS, data };
+  function writeCachedApi(key: string, data: unknown, ttlMs = API_CACHE_TTL_MS): void {
+    const entry = { expiresAt: Date.now() + ttlMs, data };
     memoryApiCache.set(key, entry);
     try {
       window.localStorage.setItem(key, JSON.stringify(entry));
@@ -287,6 +310,7 @@ function main(): void {
       return data;
     }
     const cacheKey = `${API_CACHE_PREFIX}${url}`;
+    const cacheTtlMs = path.startsWith('/api/v1/state') ? STATE_CACHE_TTL_MS : API_CACHE_TTL_MS;
     const cached = readCachedApi(cacheKey);
     if (cached && cached.fresh) return cached.data;
     const pending = inflightApiRequests.get(cacheKey);
@@ -296,7 +320,7 @@ function main(): void {
         const response = await fetchWithTimeout(url, init);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data: unknown = await response.json();
-        writeCachedApi(cacheKey, data);
+        writeCachedApi(cacheKey, data, cacheTtlMs);
         return data;
       } catch (error) {
         if (cached) return cached.data;
@@ -378,16 +402,43 @@ function main(): void {
     updatePageMeta();
   }
 
-  async function initSiteInfo(): Promise<void> {
+  function readCachedSite(): { info: SiteInfo; fresh: boolean } | null {
+    const cached = readCachedApi(SITE_CACHE_STORAGE_KEY);
+    if (!cached) return null;
+    const info = parseSitePayload(cached.data);
+    if (!info) return null;
+    return { info, fresh: cached.fresh };
+  }
+
+  function rememberSiteInfo(info: SiteInfo): void {
+    writeCachedApi(SITE_CACHE_STORAGE_KEY, { site: info }, SITE_CACHE_TTL_MS);
+  }
+
+  async function loadAppState(
+    overviewQuery?: string,
+  ): Promise<{ site: SiteInfo; overview: OverviewData | null } | null> {
     try {
-      const payload = await fetchApiJson('/api/v1/site');
-      const info = parseSitePayload(payload);
-      if (!info) return;
-      loadedSiteInfo = info;
+      const path = overviewQuery ? `/api/v1/state?${overviewQuery}` : '/api/v1/state';
+      const payload = await fetchApiJson(path);
+      const state = parseStatePayload(payload);
+      if (!state) return null;
+      loadedSiteInfo = state.site;
+      rememberSiteInfo(state.site);
       applySiteInfo();
+      return state;
     } catch {
-      // 站点信息接口不可用时保留构建期渲染值或占位符
+      return null;
     }
+  }
+
+  async function initSiteInfo(): Promise<void> {
+    const cached = readCachedSite();
+    if (cached) {
+      loadedSiteInfo = cached.info;
+      applySiteInfo();
+      if (cached.fresh) return;
+    }
+    await loadAppState();
   }
 
   function updateViewElements(slug: string, value: number): void {
@@ -987,8 +1038,8 @@ function main(): void {
       query.set('slugs', slugs.join(','));
       query.set('hot', '10');
       query.set('tags', String(tagLimit));
-      const payload = await fetchApiJson(`/api/v1/overview?${query.toString()}`);
-      overview = parseOverview(payload);
+      const state = await loadAppState(query.toString());
+      overview = state?.overview ?? null;
     } catch {
       overview = null;
     }
@@ -1202,6 +1253,11 @@ function main(): void {
           updateViewElements(articleSlug, parsed.views);
           hot = parsed.hot;
           tags = parsed.tags;
+          if (parsed.site) {
+            loadedSiteInfo = parsed.site;
+            rememberSiteInfo(parsed.site);
+            applySiteInfo();
+          }
         }
       } catch {
         failed = true;
@@ -1212,8 +1268,8 @@ function main(): void {
         query.set('slugs', articleSlug);
         query.set('hot', '10');
         query.set('tags', String(tagLimit));
-        const payload = await fetchApiJson(`/api/v1/overview?${query.toString()}`);
-        const parsed = parseOverview(payload);
+        const state = await loadAppState(query.toString());
+        const parsed = state?.overview ?? null;
         if (!parsed) {
           failed = true;
         } else {
@@ -1233,6 +1289,11 @@ function main(): void {
     renderTags(tags, manifest, failed || tags === null);
   }
 
+  const cachedSite = readCachedSite();
+  if (cachedSite) {
+    loadedSiteInfo = cachedSite.info;
+    applySiteInfo();
+  }
   trackVisit();
   if (page === 'home') {
     void initHome();
@@ -1240,10 +1301,13 @@ function main(): void {
     void initArticle();
   } else if (page === 'archive') {
     void initArchive();
+    void initSiteInfo();
   } else if (page === 'tags') {
     initTags();
+    void initSiteInfo();
+  } else {
+    void initSiteInfo();
   }
-  void initSiteInfo();
 }
 
 if (document.readyState === 'loading') {

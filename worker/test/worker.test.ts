@@ -669,6 +669,41 @@ describe('site config (KV) and admin console APIs', () => {
     expect(defaultPage.pagination).toEqual({ page: 1, pageSize: 20, total: 25, totalPages: 2 });
     expect(defaultPage.logs).toHaveLength(20);
   });
+
+  it('serves merged /api/v1/state with site + overview and includes site in views POST', async () => {
+    const empty = await jsonBody(await request('/api/v1/state'));
+    expect(empty.site).toEqual({ title: '', description: '', author: '', url: '' });
+    expect(empty.views).toBeUndefined();
+
+    const token = (await jsonBody(await login())).token;
+    expect((await putSite(validSite, token)).status).toBe(200);
+
+    const view = await request('/api/v1/views?hot=5&tags=5', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: 'welcome', tags: ['公告'] }),
+    });
+    expect(view.status).toBe(200);
+    expect((await jsonBody(view)).site.title).toBe('My Blog');
+
+    const state = await request('/api/v1/state?slugs=welcome,deploy-guide&hot=5&tags=5');
+    expect(state.status).toBe(200);
+    const body = await jsonBody(state);
+    expect(body.site.title).toBe('My Blog');
+    expect(body.views).toEqual({ welcome: 1, 'deploy-guide': 0 });
+    expect(body.hot).toEqual([{ slug: 'welcome', views: 1 }]);
+    expect(body.tags).toEqual([{ name: '公告', views: 1 }]);
+    expect(typeof body.generatedAt).toBe('string');
+
+    const siteOnly = await jsonBody(await request('/api/v1/state'));
+    expect(siteOnly.site.title).toBe('My Blog');
+    expect(siteOnly.views).toBeUndefined();
+
+    const bad = await request('/api/v1/state?slugs=Bad_Slug');
+    expect(bad.status).toBe(400);
+    expect((await jsonBody(bad)).error.code).toBe('INVALID_SLUG');
+    expect((await request('/api/v1/state', { method: 'POST' })).status).toBe(405);
+  });
 });
 
 describe('CORS and routing', () => {

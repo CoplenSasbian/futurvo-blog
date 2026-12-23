@@ -45,8 +45,17 @@
 │  ├─ migrations/
 │  │  ├─ 0001_views.sql         views 表
 │  │  ├─ 0002_link_clicks.sql   link_clicks 表
-│  │  └─ 0003_tag_views.sql     tag_views 表（热门标签）
-│  ├─ src/index.ts              Worker 入口（API + /go 提示页）
+│  │  ├─ 0003_tag_views.sql     tag_views 表（热门标签）
+│  │  ├─ 0004_admin_logs.sql    后台审计日志表
+│  │  ├─ 0005_real_views.sql    热度真实值列
+│  │  └─ 0006_visitors.sql      访客统计表
+│  ├─ src/index.ts              Worker 入口（导出 Hono app）
+│  ├─ src/app.ts                Hono 应用：来源校验/CORS、404 与错误处理
+│  ├─ src/routes/              Hono 路由表（public / admin / go）
+│  ├─ src/handlers/            各接口处理函数（public / admin / go）
+│  ├─ src/services/            D1/KV 数据、管理会话与审计日志服务
+│  ├─ src/http.ts              响应/错误辅助、JSON body 解析、Hono 适配
+│  ├─ src/constants.ts / env.ts
 │  ├─ src/validation.ts         参数、URL、配置校验
 │  ├─ src/links.json            映射链接配置（key → 目标 URL）
 │  └─ test/worker.test.ts       Miniflare + 本地 D1 测试
@@ -391,6 +400,7 @@ pinned: false
 | GET | `/api/v1/admin/visitors` | 访客统计：需要会话 token；`?page=1&pageSize=20` 服务端分页，返回 `visitors`、`pagination { page, pageSize, total, totalPages }`、`totalVisits` |
 | PUT | `/api/v1/admin/stats` | 热度管理：需要会话 token；body `{ "views": { "slug": N }, "tags": { "标签": N } }`，**只修改展示列**，真实列保持不变；写入 `stats_update` 审计日志 |
 | PUT | `/api/v1/admin/site` | 后台管理：写入站点信息，需要会话 token `Authorization: Bearer <token>`；body 为 `{ title, description, author, url }`；修改写入审计日志 |
+| GET | `/api/v1/state` | 聚合状态接口：始终返回 `site`；带 `slugs` / `hot` / `tags` 参数时同时返回 `views` / `hot` / `tags`（前台首页、文章页使用，替代原先的 site + overview 两次请求） |
 | GET | `/api/v1/overview` | 批量查询 slug 阅读量，并返回热点排行与热门标签；首页一次请求拿到全部动态数据；不递增 |
 | GET | `/api/v1/tags` | 按标签阅读量返回热门标签，`?limit=8`（1–20） |
 | POST | `/api/v1/views` | 文章阅读量原子自增并累加标签阅读量；body `{ "slug": "...", "tags": ["标签1", "标签2"] }`（`tags` 可省略）；返回最新值、热点与热门标签 |
@@ -402,8 +412,9 @@ pinned: false
 
 通用约束：
 
-- 站点标题、描述、作者、站点地址来自 `GET /api/v1/site`（KV）：页面加载时由前端读取并渲染；构建时（`pages.yml` 自动用 `CNAME` 设置 `SITE_INFO_API_BASE`）也会读取并烘焙进静态 HTML、RSS、sitemap。
-- 首页只发一次 `GET /api/v1/overview?slugs=...&hot=10&tags=8`，响应里的 `views`、`hot`、`tags` 覆盖全部动态内容；文章页的 `POST /api/v1/views` 也会返回 `tags`。
+- 站点标题、描述、作者、站点地址来自 `GET /api/v1/site`（KV）；运行时前端通过合并接口 `GET /api/v1/state` 与页面数据一起读取。构建时（`pages.yml` 自动用 `CNAME` 设置 `SITE_INFO_API_BASE`）也会调用 `/api/v1/site` 并烘焙进静态 HTML、RSS、sitemap。
+- 首页只发一次 `GET /api/v1/state?slugs=...&hot=10&tags=8`；文章页首次 `POST /api/v1/views` 的响应直接带 `site`、`views`、`hot`、`tags`，同一会话再次打开才走 `GET /api/v1/state`。前端把 `site` 单独缓存 5 分钟、state 响应缓存 2 分钟（localStorage + 内存），归档/标签/关于页有新鲜 site 缓存时不再请求后端；任何写操作后清理 API 缓存。
+- Worker 使用 Hono 作为路由库：`src/routes/` 只放路由表，`src/handlers/` 放接口实现，`src/services/` 放共享数据/会话/审计逻辑，`src/app.ts` 负责 CORS、来源校验和 404/错误处理。
 - 动态数据在浏览器本地按 60 秒 TTL 缓存（localStorage，请求失败时回退到过期缓存，写操作成功后清空缓存），并发重复请求会合并，刷新页面不会重复请求 API。
 - 标签阅读量来自 `POST /api/v1/views` 随文章传入的 `tags`；没有阅读数据的标签会回退为按文章数排序的「推荐标签」。
 - 访客统计：前台每个页面加载时用浏览器特征（UA、语言、平台、屏幕、时区、Canvas 等）在本地计算 16 位十六进制哈希作为指纹（缓存在 localStorage），连同当前路径 POST 到 `/api/v1/visit`；Worker 按指纹去重统计独立游客数并累计访问次数，同时记录 IP 与 Cloudflare 地域信息。后台「访客统计」页分页查看，不保存 Cookie。
