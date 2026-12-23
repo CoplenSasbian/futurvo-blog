@@ -1,9 +1,10 @@
 export {};
 
-type AdminView = 'site' | 'stats' | 'logs' | 'visitors';
+type AdminView = 'site' | 'stats' | 'links' | 'logs' | 'visitors';
 interface SiteInfo { title: string; description: string; author: string; url: string; }
 interface AdminLog { id: number; action: string; ip: string; country: string; region: string; city: string; colo: string; timezone: string; userAgent: string; detail: string; createdAt: string; }
 interface StoredSession { token: string; expiresAt: string; }
+interface LinkMappingItem { key: string; url: string; clicks: number; createdAt: string; updatedAt: string; }
 interface ManifestPost { slug: string; title: string; tags: string[]; }
 interface VisitorItem {
   fingerprint: string; visits: number; firstSeenAt: string; lastSeenAt: string;
@@ -18,6 +19,8 @@ const ACTION_LABELS: Record<string, string> = {
   logout: '退出登录',
   site_update: '修改站点信息',
   stats_update: '修改热度数据',
+  link_save: '修改短链映射',
+  link_delete: '删除短链映射',
 };
 
 function $(id: string): HTMLElement {
@@ -50,6 +53,19 @@ function initAdmin(): void {
   const logsNext = $('logs-next') as HTMLButtonElement;
   const logsPageEl = $('logs-page');
   const viewVisitors = $('view-visitors');
+  const viewLinks = $('view-links');
+  const linkForm = $('link-form') as HTMLFormElement;
+  const linkKeyInput = $('link-key') as HTMLInputElement;
+  const linkUrlInput = $('link-url') as HTMLInputElement;
+  const linkStatus = $('link-status');
+  const linkReset = $('link-reset') as HTMLButtonElement;
+  const linksStatus = $('links-status');
+  const linksBody = $('links-body') as HTMLTableSectionElement;
+  const linksEmpty = $('links-empty');
+  const linksTableWrap = $('links-table-wrap');
+  const linksRefresh = $('links-refresh') as HTMLButtonElement;
+  const linksCount = $('links-count');
+  let linkItems: LinkMappingItem[] = [];
   const visitorsTotal = $('visitors-total');
   const visitsTotal = $('visits-total');
   const visitorsRefresh = $('visitors-refresh') as HTMLButtonElement;
@@ -276,6 +292,104 @@ function initAdmin(): void {
     }
   }
 
+  function resetLinkForm(): void {
+    linkKeyInput.readOnly = false;
+    linkForm.reset();
+    linkReset.hidden = true;
+  }
+
+  function renderLinks(links: LinkMappingItem[]): void {
+    linksBody.replaceChildren();
+    linksCount.textContent = String(links.length);
+    if (links.length === 0) {
+      linksEmpty.hidden = false;
+      linksTableWrap.hidden = true;
+      return;
+    }
+    linksEmpty.hidden = true;
+    linksTableWrap.hidden = false;
+    for (const link of links) {
+      const row = document.createElement('tr');
+      const keyCell = document.createElement('td');
+      const path = document.createElement('a');
+      path.className = 'a-link-key';
+      path.href = `/go/${encodeURIComponent(link.key)}`;
+      path.target = '_blank';
+      path.rel = 'noopener noreferrer';
+      path.textContent = `/go/${link.key}`;
+      keyCell.append(path);
+      const urlCell = document.createElement('td');
+      const url = document.createElement('div');
+      url.className = 'a-link-url';
+      url.textContent = link.url;
+      urlCell.append(url);
+      const clicksCell = document.createElement('td');
+      const clicks = document.createElement('span');
+      clicks.className = 'a-link-clicks';
+      clicks.textContent = String(link.clicks);
+      clicksCell.append(clicks);
+      const updatedCell = document.createElement('td');
+      const updated = document.createElement('span');
+      updated.className = 'a-log-time';
+      updated.textContent = formatTime(link.updatedAt);
+      updatedCell.append(updated);
+      const actionCell = document.createElement('td');
+      const actions = document.createElement('div');
+      actions.className = 'a-link-actions';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'a-btn a-btn-ghost a-link-action';
+      edit.dataset.linkAction = 'edit';
+      edit.dataset.linkKey = link.key;
+      edit.textContent = '编辑';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'a-btn a-btn-ghost a-link-action a-link-action-danger';
+      remove.dataset.linkAction = 'delete';
+      remove.dataset.linkKey = link.key;
+      remove.textContent = '删除';
+      actions.append(edit, remove);
+      actionCell.append(actions);
+      row.append(keyCell, urlCell, clicksCell, updatedCell, actionCell);
+      linksBody.append(row);
+    }
+  }
+
+  async function loadLinks(): Promise<void> {
+    if (!currentToken) return;
+    setMessage(linksStatus, '正在读取短链映射…');
+    try {
+      const response = await adminFetch('/api/v1/admin/links');
+      if (!response.ok) {
+        if (response.status !== 401) setMessage(linksStatus, `读取短链映射失败（HTTP ${response.status}）`, 'error');
+        return;
+      }
+      const payload = (await response.json()) as { links?: unknown } | null;
+      if (!Array.isArray(payload?.links)) {
+        setMessage(linksStatus, '读取短链映射失败：响应格式不正确', 'error');
+        return;
+      }
+      const links: LinkMappingItem[] = [];
+      for (const raw of payload.links) {
+        if (typeof raw !== 'object' || raw === null) continue;
+        const record = raw as Record<string, unknown>;
+        if (typeof record.key !== 'string' || typeof record.url !== 'string') continue;
+        links.push({
+          key: record.key,
+          url: record.url,
+          clicks: typeof record.clicks === 'number' ? record.clicks : 0,
+          createdAt: typeof record.createdAt === 'string' ? record.createdAt : '',
+          updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : '',
+        });
+      }
+      linkItems = links;
+      renderLinks(links);
+      setMessage(linksStatus, '');
+    } catch {
+      setMessage(linksStatus, '读取短链映射失败：网络不可用', 'error');
+    }
+  }
+
   function renderVisitors(
     visitors: VisitorItem[],
     total: number,
@@ -388,12 +502,14 @@ function initAdmin(): void {
     }
     viewSite.hidden = view !== 'site';
     viewStats.hidden = view !== 'stats';
+    viewLinks.hidden = view !== 'links';
     viewLogs.hidden = view !== 'logs';
     viewVisitors.hidden = view !== 'visitors';
-    const titles: Record<AdminView, string> = { site: '站点信息', stats: '热度管理', logs: '操作日志', visitors: '访客统计' };
+    const titles: Record<AdminView, string> = { site: '站点信息', stats: '热度管理', links: '短链映射', logs: '操作日志', visitors: '访客统计' };
     document.title = `${titles[view]} · 站点后台`;
     if (view === 'logs') void loadLogs();
     if (view === 'stats') void loadStats();
+    if (view === 'links') void loadLinks();
     if (view === 'visitors') void loadVisitors();
   }
 
@@ -845,9 +961,103 @@ function initAdmin(): void {
   for (const button of navButtons) {
     button.addEventListener('click', () => {
       const view = button.dataset.adminView;
-      switchView(view === 'logs' || view === 'stats' || view === 'visitors' ? view : 'site');
+      switchView(view === 'links' || view === 'logs' || view === 'stats' || view === 'visitors' ? view : 'site');
     });
   }
+  linkReset.addEventListener('click', () => {
+    resetLinkForm();
+    setMessage(linkStatus, '已取消编辑。');
+    linkKeyInput.focus();
+  });
+  linksRefresh.addEventListener('click', () => { void loadLinks(); });
+  linkForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void (async () => {
+      const key = linkKeyInput.value.trim();
+      const url = linkUrlInput.value.trim();
+      const isEditing = linkKeyInput.readOnly;
+      if (key.length < 1 || key.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) {
+        setMessage(linkStatus, '短链名称需为 1–80 位小写字母、数字或连字符。', 'error');
+        linkKeyInput.focus();
+        return;
+      }
+      let validTarget = false;
+      try {
+        const parsed = new URL(url);
+        validTarget = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        validTarget = false;
+      }
+      if (!validTarget) {
+        setMessage(linkStatus, '目标 URL 必须是完整的 http:// 或 https:// 地址。', 'error');
+        linkUrlInput.focus();
+        return;
+      }
+      setMessage(linkStatus, '正在保存…');
+      try {
+        const response = await adminFetch('/api/v1/admin/links', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, url }),
+        });
+        let payload: { error?: { message?: unknown } } | null = null;
+        try { payload = (await response.json()) as { error?: { message?: unknown } } | null; } catch { payload = null; }
+        if (!response.ok) {
+          if (response.status !== 401) {
+            const detail = payload?.error?.message;
+            setMessage(linkStatus, typeof detail === 'string' ? `保存失败：${detail}` : `保存失败（HTTP ${response.status}）`, 'error');
+          }
+          return;
+        }
+        resetLinkForm();
+        setMessage(linkStatus, `${isEditing ? '已更新' : '已新增'}短链 /go/${key}，立即生效。`, 'success');
+        await loadLinks();
+      } catch {
+        setMessage(linkStatus, '保存失败：网络不可用', 'error');
+      }
+    })();
+  });
+  linksBody.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const button = target.closest<HTMLButtonElement>('button[data-link-action]');
+    if (!button) return;
+    const action = button.dataset.linkAction;
+    const key = button.dataset.linkKey ?? '';
+    if (action === 'edit') {
+      const link = linkItems.find((item) => item.key === key);
+      if (!link) return;
+      linkKeyInput.value = link.key;
+      linkKeyInput.readOnly = true;
+      linkUrlInput.value = link.url;
+      linkReset.hidden = false;
+      setMessage(linkStatus, `正在编辑 /go/${key}：修改目标后保存即可。`);
+      linkUrlInput.focus();
+      linkUrlInput.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (action === 'delete') {
+      if (!window.confirm(`确定删除短链 /go/${key} 吗？删除后该短链会失效。`)) return;
+      void (async () => {
+        setMessage(linksStatus, '正在删除…');
+        try {
+          const response = await adminFetch(`/api/v1/admin/links/${encodeURIComponent(key)}`, { method: 'DELETE' });
+          if (!response.ok) {
+            if (response.status !== 401) {
+              const text = response.status === 404 ? '映射不存在或已被删除' : `HTTP ${response.status}`;
+              setMessage(linksStatus, `删除失败：${text}`, 'error');
+            }
+            return;
+          }
+          if (linkKeyInput.readOnly && linkKeyInput.value === key) resetLinkForm();
+          await loadLinks();
+          setMessage(linksStatus, `已删除短链 /go/${key}。`, 'success');
+        } catch {
+          setMessage(linksStatus, '删除失败：网络不可用', 'error');
+        }
+      })();
+    }
+  });
   logoutButton.addEventListener('click', () => {
     void (async () => {
       if (currentToken) {

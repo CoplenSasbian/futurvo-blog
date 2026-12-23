@@ -16,7 +16,7 @@ let kv: KVNamespace;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
-  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql', '0006_visitors.sql'];
+  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql', '0006_visitors.sql', '0007_link_mappings.sql'];
   for (const file of files) {
     const sql = await readFile(path.join(migrationsDir, file), 'utf8');
     await db.prepare(sql.trim()).run();
@@ -84,6 +84,7 @@ beforeEach(async () => {
   await db.prepare('DELETE FROM tag_views').run();
   await db.prepare('DELETE FROM admin_logs').run();
   await db.prepare('DELETE FROM visitors').run();
+  await db.prepare('DELETE FROM link_mappings').run();
   await kv.delete('site:config');
   const sessions = await kv.list({ prefix: 'admin:session:' });
   for (const key of sessions.keys) await kv.delete(key.name);
@@ -714,7 +715,7 @@ describe('CORS and routing', () => {
     });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe(allowedOrigin);
-    expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, PUT, POST, OPTIONS');
+    expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, PUT, POST, DELETE, OPTIONS');
     expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, Authorization');
     expect(preflight.headers.get('Access-Control-Max-Age')).toBe('86400');
     expect(preflight.headers.get('Vary')).toContain('Origin');
@@ -804,6 +805,139 @@ describe('mapping links /go/<key>', () => {
       expect(res.status).toBe(405);
       expect(res.headers.get('Allow')).toBe('GET');
     }
+  });
+});
+
+describe('editable short links admin API', () => {
+  async function adminHeaders(): Promise<Record<string, string>> {
+    const login = await request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-admin-token' }),
+    });
+    expect(login.status).toBe(200);
+    return { Authorization: `Bearer ${(await jsonBody(login)).token}` };
+  }
+
+  it('requires an admin session for list, save, and delete', async () => {
+    expect((await request('/api/v1/admin/links')).status).toBe(401);
+    expect((await request('/api/v1/admin/links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'download-latest', url: 'https://example.com/v1' }),
+    })).status).toBe(401);
+    expect((await request('/api/v1/admin/links/download-latest', { method: 'DELETE' })).status).toBe(401);
+  });
+
+  it('creates, lists, updates, redirects with click counts, and deletes D1-backed mappings', async () => {
+    const auth = await adminHeaders();
+    const jsonHeaders = { ...auth, 'Content-Type': 'application/json' };
+    const create = await request('/api/v1/admin/links', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ key: 'download-latest', url: 'https://example.com/downloads/v1' }),
+    });
+    expect(create.status).toBe(201);
+    const created = await jsonBody(create);
+    expect(created.created).toBe(true);
+    expect(created.link).toMatchObject({
+      key: 'download-latest',
+      url: 'https://example.com/downloads/v1',
+      clicks: 0,
+    });
+    expect(typeof created.link.createdAt).toBe('string');
+    expect(typeof created.link.updatedAt).toBe('string');
+
+    const prompt = await request('/go/download-latest');
+    expect(prompt.status).toBe(200);
+    const html = await prompt.text();
+    expect(html).toContain('https://example.com/downloads/v1');
+    expect(html).toContain('href="/go/download-latest/confirm"');
+
+    const update = await request('/api/v1/admin/links', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ key: 'download-latest', url: 'https://example.com/downloads/v2?channel=stable' }),
+    });
+    expect(update.status).toBe(200);
+    const updated = await jsonBody(update);
+    expect(updated.created).toBe(false);
+    expect(updated.link).toMatchObject({
+      key: 'download-latest',
+      url: 'https://example.com/downloads/v2?channel=stable',
+      clicks: 0,
+      createdAt: created.link.createdAt,
+    });
+
+    const jump = await request('/go/download-latest/confirm?url=https://evil.example');
+    expect(jump.status).toBe(302);
+    expect(jump.headers.get('Location')).toBe('https://example.com/downloads/v2?channel=stable');
+    expect((await request('/go/download-latest/confirm')).status).toBe(302);
+    const clicks = await jsonBody(await request('/api/v1/link-clicks'));
+    expect(clicks.mapping).toEqual({ 'download-latest': 2 });
+
+    const list = await request('/api/v1/admin/links', { headers: auth });
+    expect(list.status).toBe(200);
+    const listed = await jsonBody(list);
+    expect(listed.links).toHaveLength(1);
+    expect(listed.links[0]).toMatchObject({
+      key: 'download-latest',
+      url: 'https://example.com/downloads/v2?channel=stable',
+      clicks: 2,
+    });
+
+    const removed = await request('/api/v1/admin/links/download-latest', { method: 'DELETE', headers: auth });
+    expect(removed.status).toBe(200);
+    expect(await jsonBody(removed)).toEqual({ deleted: true, key: 'download-latest' });
+    expect((await request('/go/download-latest')).status).toBe(404);
+    expect((await jsonBody(await request('/api/v1/admin/links', { headers: auth }))).links).toEqual([]);
+    expect((await request('/api/v1/admin/links/download-latest', { method: 'DELETE', headers: auth })).status).toBe(404);
+  });
+
+  it('lets a D1 mapping override links.json and reveals the static fallback after deletion', async () => {
+    const auth = await adminHeaders();
+    const save = await request('/api/v1/admin/links', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'example-link', url: 'https://override.example/download' }),
+    });
+    expect(save.status).toBe(201);
+    const overridden = await (await request('/go/example-link')).text();
+    expect(overridden).toContain('https://override.example/download');
+    expect(overridden).not.toContain('https://example.com/');
+    expect((await request('/api/v1/admin/links/example-link', { method: 'DELETE', headers: auth })).status).toBe(200);
+    const fallback = await (await request('/go/example-link')).text();
+    expect(fallback).toContain('https://example.com/');
+  });
+
+  it('rejects invalid keys, invalid targets, bad JSON, and unsupported methods', async () => {
+    const auth = await adminHeaders();
+    const headers = { ...auth, 'Content-Type': 'application/json' };
+    for (const key of ['', 'Bad_Key', '-leading', 'trailing-', 'has space', 'a'.repeat(81)]) {
+      const res = await request('/api/v1/admin/links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ key, url: 'https://example.com/' }),
+      });
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_SLUG');
+    }
+    for (const url of ['', '/relative', '//example.com/', 'javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/']) {
+      const res = await request('/api/v1/admin/links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ key: 'valid-key', url }),
+      });
+      expect(res.status).toBe(400);
+      expect((await jsonBody(res)).error.code).toBe('INVALID_URL');
+    }
+    const badJson = await request('/api/v1/admin/links', { method: 'POST', headers, body: '{' });
+    expect(badJson.status).toBe(400);
+    expect((await jsonBody(badJson)).error.code).toBe('INVALID_JSON');
+    const wrongMethod = await request('/api/v1/admin/links', { method: 'PUT', headers: auth });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('GET, POST, OPTIONS');
+    expect((await request('/api/v1/admin/links/Bad_Key', { method: 'DELETE', headers: auth })).status).toBe(400);
   });
 });
 
@@ -956,10 +1090,10 @@ describe('validation helpers and migrations', () => {
     expect(escapeHtml(`<a href="x">&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
   });
 
-  it('applies both migrations to an empty database', async () => {
+  it('applies all migrations to an empty database', async () => {
     const result = await db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('views', 'link_clicks') ORDER BY name")
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('views', 'link_clicks', 'link_mappings') ORDER BY name")
       .all<{ name: string }>();
-    expect((result.results ?? []).map((row) => row.name)).toEqual(['link_clicks', 'views']);
+    expect((result.results ?? []).map((row) => row.name)).toEqual(['link_clicks', 'link_mappings', 'views']);
   });
 });

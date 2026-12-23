@@ -145,6 +145,31 @@
       .a-pager-btn:disabled { opacity: 0.45; cursor: default; }
       .a-pager-status { font-size: 12px; color: #6b7280; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .a-stat-empty { padding: 20px; text-align: center; color: var(--a-muted); font-size: 13px; }
+      /* 短链映射 */
+      .a-link-form { max-width: 1080px; }
+      .a-link-form-grid { display: grid; grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.8fr); gap: 16px; align-items: start; }
+      .a-link-prefix { display: flex; align-items: stretch; overflow: hidden; border: 1px solid #d1d5db; border-radius: 10px; background: #f9fafb; }
+      .a-link-prefix:focus-within { outline: 2px solid #a5b4fc; outline-offset: 1px; border-color: var(--a-accent); }
+      .a-link-prefix span { display: flex; align-items: center; flex: none; padding: 0 11px; border-right: 1px solid #e5e7eb; background: #f3f4f6; color: #6b7280; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+      .a-link-prefix input { flex: 1; min-width: 0; padding: 11px 12px; border: 0; border-radius: 0; background: #fff; color: var(--a-ink); font: inherit; font-size: 14px; }
+      .a-link-prefix input:focus-visible { outline: none; }
+      .a-link-prefix input[readonly] { background: #f3f4f6; color: #6b7280; }
+      .a-link-form .a-actions { align-items: center; }
+      .a-link-form .a-status, .a-link-manager > .a-status { min-height: 0; }
+      .a-link-manager { max-width: 1080px; margin-top: 24px; }
+      .a-link-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+      .a-link-toolbar h2 { margin: 0 0 2px; font-size: 17px; letter-spacing: -0.01em; }
+      .a-link-toolbar .a-hint { max-width: 700px; }
+      .a-link-manager > .a-status { margin-bottom: 10px; }
+      .a-link-key { color: var(--a-accent-dark); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+      .a-link-key:hover { text-decoration: underline; }
+      .a-link-url { max-width: 500px; color: #4b5563; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.55; word-break: break-all; }
+      .a-link-clicks { color: #374151; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .a-link-actions { display: flex; gap: 6px; white-space: nowrap; }
+      .a-btn.a-link-action { min-height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+      .a-btn.a-link-action-danger { color: #b91c1c; border-color: #fecaca; }
+      .a-btn.a-link-action-danger:hover { background: #fef2f2; }
+      .a-link-table { min-width: 860px; }
       /* 访客统计 */
       .a-visit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; max-width: 1080px; margin: 0 0 20px; }
       .a-visit-card { padding: 20px 22px; background: #fff; border: 1px solid var(--a-line); border-radius: 14px; box-shadow: 0 16px 40px -30px rgb(15 23 42 / 0.35); }
@@ -206,6 +231,8 @@
         .a-pill { white-space: normal; font-size: 11px; }
         .a-card { padding: 20px; }
         .a-stat-card { padding: 16px; }
+        .a-link-form-grid { grid-template-columns: 1fr; }
+        .a-link-toolbar .a-btn { width: 100%; }
         .a-stats-grid { gap: 14px; }
         .a-filter-input { min-width: 0; max-width: 100%; }
         .a-filter-input[type='search'] { max-width: none; flex: 1 1 100%; }
@@ -268,6 +295,10 @@
           <button type="button" class="a-nav-item" data-admin-view="stats">
             <span class="a-nav-main"><span class="a-dot"></span>热度管理</span>
           </button>
+          <button type="button" class="a-nav-item" data-admin-view="links">
+            <span class="a-nav-main"><span class="a-dot"></span>短链映射</span>
+            <span class="a-badge" id="links-count">0</span>
+          </button>
           <button type="button" class="a-nav-item" data-admin-view="logs">
             <span class="a-nav-main"><span class="a-dot"></span>操作日志</span>
             <span class="a-badge" id="log-count">0</span>
@@ -316,6 +347,65 @@
             <p class="a-status" id="site-status" role="status"></p>
           </form>
           <p class="a-note">管理令牌由 Worker Secret <code>ADMIN_TOKEN</code> 配置；登录后获得有效期 8 小时的授权 token，令牌只保存在当前浏览器会话（sessionStorage）。站点信息只通过 Worker 接口读写，不进入 Git 仓库。</p>
+        </div>
+
+        <div class="a-view" id="view-links" data-view="links" hidden>
+          <div class="a-top">
+            <div>
+              <p class="a-eyebrow">CONTENT / SHORT LINKS</p>
+              <h1>短链映射</h1>
+            </div>
+            <span class="a-pill">文章固定写 /go/name，目标可随时改</span>
+          </div>
+          <p class="a-lead">把下载页、发布页等容易变化的地址集中在这里维护。文章只写 <code>/go/&lt;name&gt;</code>，这里修改真实目标后立即生效，不需要改文章，也不需要重新部署 Worker。</p>
+          <form id="link-form" class="a-card a-link-form" novalidate>
+            <div class="a-link-form-grid">
+              <div class="a-field">
+                <label for="link-key">短链名称</label>
+                <div class="a-link-prefix">
+                  <span>/go/</span>
+                  <input id="link-key" name="key" type="text" maxlength="80" required placeholder="vodka-releases" autocomplete="off" spellcheck="false" />
+                </div>
+                <p class="a-hint">仅小写字母、数字和连字符；编辑已有短链时名称固定。</p>
+              </div>
+              <div class="a-field">
+                <label for="link-url">真实目标 URL</label>
+                <input id="link-url" name="url" type="url" maxlength="2000" required placeholder="https://example.com/releases/latest" autocomplete="off" spellcheck="false" />
+                <p class="a-hint">必须是完整的 http(s) 地址；保存新目标不会重置已有点击量。</p>
+              </div>
+            </div>
+            <div class="a-actions">
+              <button class="a-btn a-btn-primary" type="submit">保存映射</button>
+              <button class="a-btn a-btn-ghost" type="button" id="link-reset" hidden>取消编辑</button>
+              <p class="a-status" id="link-status" role="status"></p>
+            </div>
+          </form>
+          <section class="a-link-manager" aria-labelledby="links-heading">
+            <div class="a-link-toolbar">
+              <div>
+                <h2 id="links-heading">后台维护的短链</h2>
+                <p class="a-hint">访问 <code>/go/&lt;name&gt;</code> 会先显示真实目标，用户点「继续访问」才跳转并计数；点击短链名称可预览这个提示页。</p>
+              </div>
+              <button class="a-btn a-btn-ghost" type="button" id="links-refresh">刷新列表</button>
+            </div>
+            <p class="a-status" id="links-status" role="status"></p>
+            <p class="a-logs-empty" id="links-empty" hidden>还没有后台映射，先在上面添加第一条短链。</p>
+            <div class="a-table-wrap" id="links-table-wrap">
+              <table class="a-table a-link-table">
+                <thead>
+                  <tr>
+                    <th>短链</th>
+                    <th>真实目标 URL</th>
+                    <th>点击</th>
+                    <th>更新时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="links-body"></tbody>
+              </table>
+            </div>
+          </section>
+          <p class="a-note">映射保存在 D1 的 <code>link_mappings</code> 表，后台配置优先于仓库内置的 <code>worker/src/links.json</code>。修改跳转目标只更新这张表；点击统计仍按短链名称累计。</p>
         </div>
 
         <div class="a-view" id="view-stats" data-view="stats" hidden>

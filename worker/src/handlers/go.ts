@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { HOME_URL, HTML_SECURITY_HEADERS } from '../constants';
 import { escapeHtml, isValidSlug, validateLinkConfig } from '../validation';
 import { incrementLinkClick } from '../services/data';
+import { findLinkMappingTarget } from '../services/link-mappings';
 
 const linksValidation = validateLinkConfig(linksRaw);
 const linksConfig = linksValidation.ok ? linksValidation.config : null;
@@ -121,8 +122,8 @@ export async function handleGo(
     return goNotFoundResponse();
   }
   if (!isValidSlug(key)) return goNotFoundResponse();
-  if (!linksConfig) return goServerErrorResponse();
-  const target = linksConfig[key];
+  const storedTarget = await findLinkMappingTarget(env.DB, key);
+  const target = storedTarget ?? linksConfig?.[key];
   if (!target) return goNotFoundResponse();
 
   if (confirmMatch) {

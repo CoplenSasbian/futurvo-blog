@@ -48,7 +48,8 @@
 │  │  ├─ 0003_tag_views.sql     tag_views 表（热门标签）
 │  │  ├─ 0004_admin_logs.sql    后台审计日志表
 │  │  ├─ 0005_real_views.sql    热度真实值列
-│  │  └─ 0006_visitors.sql      访客统计表
+│  │  ├─ 0006_visitors.sql      访客统计表
+│  │  └─ 0007_link_mappings.sql 后台可编辑的短链映射表
 │  ├─ src/index.ts              Worker 入口（导出 Hono app）
 │  ├─ src/app.ts                Hono 应用：来源校验/CORS、404 与错误处理
 │  ├─ src/routes/              Hono 路由表（public / admin / go）
@@ -57,7 +58,7 @@
 │  ├─ src/http.ts              响应/错误辅助、JSON body 解析、Hono 适配
 │  ├─ src/constants.ts / env.ts
 │  ├─ src/validation.ts         参数、URL、配置校验
-│  ├─ src/links.json            映射链接配置（key → 目标 URL）
+│  ├─ src/links.json            代码内置的映射（可选兜底，后台 D1 映射优先）
 │  └─ test/worker.test.ts       Miniflare + 本地 D1 测试
 └─ .github/workflows/
    ├─ ci.yml
@@ -363,32 +364,25 @@ pinned: false
 - 其他绝对 http/https 链接由构建阶段标记 `data-external-link` 并加 `rel="noopener noreferrer"`。点击时前端先弹出跳转提示，显示完整目标 URL：取消/Esc 留在当前页，点击“继续访问”才导航。
 - 无 JS 时外链仍按原 href 直接打开；使用新标签/右键菜单打开可能绕过前端提示。
 
-### 映射链接（易变外链）
+### 短链映射（易变外链）
 
-适合下载链接、活动页等目标可能变化的链接。
+适合下载页、发布页、活动地址等目标可能变化的链接。文章只写固定短链 `/go/<name>`，真实目标保存在 D1，在后台「短链映射」里维护；以后改目标不用改文章、重建站点或重新部署 Worker。
 
-1. 文章里写固定映射链接（相对或绝对同源地址均可）：
+1. 文章里写站内短链：
 
 ```md
-[下载最新版](/go/latest-download)
+[下载最新版](/go/vodka-releases)
 ```
 
-2. 在 `worker/src/links.json` 维护 key → 目标 URL：
+2. 登录 `/admin.html`，打开「短链映射」，填写名称（例如 `vodka-releases`）和真实目标 URL 后保存。已有映射可点「编辑」修改目标，也可新增或删除。后台修改立即生效，点击统计继续按短链名称累计。
 
-```json
-{
-  "example-link": "https://example.com/",
-  "latest-download": "https://example.com/downloads/latest"
-}
-```
+3. 访问 `https://blog.example.com/go/vodka-releases`：先显示无脚本确认页（显示当前最终目标，不计数）；点击「继续访问」进入 `/go/vodka-releases/confirm`，Worker 原子增加点击量后 302 到最新目标。
 
-3. 运行 `npm test` 校验配置后重新部署 Worker：`npm run worker:deploy`。
-
-- key 规则与 slug 相同：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。
-- 目标必须是绝对 `http://` 或 `https://` URL，禁止 `javascript:`、`data:`、相对路径、协议相对 URL。
-- 修改映射目标只需更新 `worker/src/links.json` 并重新部署 Worker，不需要改文章或重建站点。
-- 访问 `https://blog.example.com/go/<key>` 返回无脚本提示页（显示最终目标，不计数）；点击“继续访问”进入 `/go/<key>/confirm`，Worker 原子增加该 key 的点击量后 302 到目标。
-- 打开提示页本身不计数；未配置或非法 key 返回 404 提示页；`?url=` 等查询参数不会改变目标，避免开放重定向。
+- name 规则与 slug 相同：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。目标必须是绝对 `http://` 或 `https://` URL，禁止 `javascript:`、`data:`、相对路径、协议相对 URL。
+- 后台映射存 D1 `link_mappings` 表，优先于 `worker/src/links.json`；后者只保留为代码内置的静态兜底（模板示例只有 `example-link`），日常改目标不需要编辑它。
+- 删除后台映射后，该 name 会立即失效；如果 `links.json` 里仍有同名内置项，则会回退到内置目标。同名内置项被后台覆盖时，删除覆盖即可恢复内置目标。
+- 打开提示页本身不计数；未配置或非法 name 返回 404 提示页；`?url=` 等查询参数不会改变目标，避免开放重定向。每次新增、修改、删除都会写后台操作日志。
+- 新部署或升级模板后首次使用前，先执行 D1 迁移（新增 `0007_link_mappings.sql`）：`npx wrangler d1 migrations apply futurvo-blog-views-db --remote`，再运行 `npm run worker:deploy`。
 
 ## Worker API 概览
 
@@ -411,9 +405,12 @@ pinned: false
 | GET | `/api/v1/tags` | 按标签阅读量返回热门标签，`?limit=8`（1–20） |
 | POST | `/api/v1/views` | 文章阅读量原子自增并累加标签阅读量；body `{ "slug": "...", "tags": ["标签1", "标签2"] }`（`tags` 可省略）；返回最新值、热点与热门标签 |
 | POST | `/api/v1/link-clicks` | 上报站外绝对链接点击，body `{ "url": "..." }` |
+| GET | `/api/v1/admin/links` | 短链映射：需要会话 token；返回 D1 中的 `links`（`key`、`url`、`clicks`、`createdAt`、`updatedAt`） |
+| POST | `/api/v1/admin/links` | 短链映射：需要会话 token；body `{ "key": "<name>", "url": "https://..." }`；新增返回 201，更新返回 200，保存后立即生效并写审计日志 |
+| DELETE | `/api/v1/admin/links/<name>` | 删除 D1 中的短链映射：需要会话 token；成功返回 `{ deleted: true, key }`，不存在返回 404，并写审计日志 |
 | GET | `/api/v1/link-clicks` | 查询外链与映射链接累计点击量 |
-| GET | `/go/<key>` | 映射链接跳转提示页（不计数） |
-| GET | `/go/<key>/confirm` | 映射点击计数并 302 到配置目标 |
+| GET | `/go/<key>` | 映射链接跳转提示页（不计数），目标来自后台 D1 映射或 `links.json` 兜底 |
+| GET | `/go/<key>/confirm` | 映射点击计数并 302 到当前配置目标 |
 | OPTIONS | `/api/v1/*` | CORS 预检（主要用于本地跨端口调试） |
 
 通用约束：
@@ -439,15 +436,16 @@ npm test
 ```
 
 - 站点测试：`site/test/core.test.ts` 校验 frontmatter schema、日期与排序、manifest、图片引用解析；`site/test/code-copy.test.ts` 校验代码块复制文本的换行归一化；`site/test/build.test.ts` 用临时 fixture 执行完整 `astro build`，验证输出文件、草稿排除、manifest、链接标记、外链提示占位、原始 HTML 处理、代码高亮、非法 slug 与缺失图片构建失败等。
-- Worker 测试：`worker/test/worker.test.ts` 使用 Miniflare + 本地 D1 应用 `worker/migrations/` 迁移，覆盖健康检查、overview/views/tags、link-clicks、`/go` 提示页与 confirm 计数、并发自增、CORS、参数/请求体校验等。
+- Worker 测试：`worker/test/worker.test.ts` 使用 Miniflare + 本地 D1 应用 `worker/migrations/` 迁移，覆盖健康检查、overview/views/tags、link-clicks、`/go` 提示页与 confirm 计数、后台短链映射 CRUD/覆盖优先级/校验、并发自增、CORS、参数/请求体校验等。
 - 测试不依赖真实网络、真实 D1 或生产 Worker。
 
 ## 故障排查
 
 - **同源 `/api/...` 返回 404 或 HTML 页面**：确认已执行 `npm run worker:deploy` 绑定 `blog.example.com/api/*` 与 `/go/*` 路由、`zone_name` 正确，且 Cloudflare 的 `blog` 记录为 Proxied；确认没有给站点域名设置 Worker 自定义域或整站路由。
 - **API 返回 403 ORIGIN_NOT_ALLOWED**：检查 `worker/wrangler.jsonc` 的 `vars.ALLOWED_ORIGINS` 是否包含当前页面来源（含协议和端口，完整匹配）。
-- **映射链接返回 404**：检查 key 是否符合 slug 规则、是否存在于 `worker/src/links.json`、修改后是否重新部署 Worker。
-- **映射链接目标没变化**：修改 `links.json` 后需要重新执行 `npm run worker:deploy`；静态站点无需重新构建。
+- **映射链接返回 404**：检查 name 是否符合 slug 规则，并在后台「短链映射」或 D1 `link_mappings` 表确认该映射存在；如果只存在于 `worker/src/links.json`，确认当前 Worker 已部署包含它的版本。
+- **后台看不到「短链映射」或接口 404**：需要部署包含路由的新 Worker（`npm run worker:deploy`）以及对应的新后台静态页；并确认 D1 已应用 `0007_link_mappings.sql` 迁移。
+- **映射链接目标没变化**：若在后台修改，先刷新列表确认保存成功，并检查是否有另一个同名映射/旧 Worker 版本；若修改的是 `worker/src/links.json` 内置兜底，需要重新部署 Worker。静态站点无需重新构建。
 - **构建失败提示 slug 不合法**：检查 `content/posts/` 文件名是否匹配 `^[a-z0-9]+(?:-[a-z0-9]+)*$` 且不超过 80 字符。
 - **构建失败提示日期非法**：frontmatter 的 `date` 必须带时区，例如 `2026-12-22T19:30:00+08:00`；日期值必须真实存在。
 - **构建失败提示图片或 cover 不存在**：检查文件是否在 `content/images/` 或 `site/public/`，Markdown 图片请使用 `/images/...` 根路径。

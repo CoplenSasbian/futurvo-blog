@@ -196,6 +196,19 @@ export function validateLinkConfig(input: unknown): LinkConfigResult {
   return { ok: true, config };
 }
 
+export type LinkMappingInputResult =
+  | { ok: true; key: string; url: string }
+  | { ok: false; code: 'INVALID_SLUG' | 'INVALID_URL' };
+
+export function parseLinkMappingInput(value: unknown): LinkMappingInputResult {
+  if (!isPlainObject(value)) return { ok: false, code: 'INVALID_SLUG' };
+  const key = typeof value.key === 'string' ? value.key.trim() : '';
+  if (!isValidSlug(key)) return { ok: false, code: 'INVALID_SLUG' };
+  const checked = validateLinkConfig({ [key]: value.url });
+  if (!checked.ok) return { ok: false, code: 'INVALID_URL' };
+  return { ok: true, key, url: checked.config[key]! };
+}
+
 export interface AdminStatsInput {
   views: Array<{ slug: string; views: number }>;
   tags: Array<{ name: string; views: number }>;
