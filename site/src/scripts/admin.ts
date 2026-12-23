@@ -4,7 +4,7 @@ type AdminView = 'site' | 'stats' | 'links' | 'logs' | 'visitors';
 interface SiteInfo { title: string; description: string; author: string; url: string; }
 interface AdminLog { id: number; action: string; ip: string; country: string; region: string; city: string; colo: string; timezone: string; userAgent: string; detail: string; createdAt: string; }
 interface StoredSession { token: string; expiresAt: string; }
-interface LinkMappingItem { key: string; url: string; clicks: number; createdAt: string; updatedAt: string; }
+interface LinkMappingItem { key: string; url: string; enabled: boolean; clicks: number; createdAt: string; updatedAt: string; }
 interface ManifestPost { slug: string; title: string; tags: string[]; }
 interface VisitorItem {
   fingerprint: string; visits: number; firstSeenAt: string; lastSeenAt: string;
@@ -21,6 +21,7 @@ const ACTION_LABELS: Record<string, string> = {
   stats_update: '修改热度数据',
   link_save: '修改短链映射',
   link_delete: '删除短链映射',
+  link_status: '修改短链状态',
 };
 
 function $(id: string): HTMLElement {
@@ -65,6 +66,15 @@ function initAdmin(): void {
   const linksTableWrap = $('links-table-wrap');
   const linksRefresh = $('links-refresh') as HTMLButtonElement;
   const linksCount = $('links-count');
+  const linksSearch = $('links-search') as HTMLInputElement;
+  const linksStatusFilter = $('links-status-filter') as HTMLSelectElement;
+  const linksPageEl = $('links-page');
+  const linksPrev = $('links-prev') as HTMLButtonElement;
+  const linksNext = $('links-next') as HTMLButtonElement;
+  const LINKS_PAGE_SIZE = 20;
+  let linksPage = 1;
+  let linksRequestSeq = 0;
+  let linksSearchTimer = 0;
   let linkItems: LinkMappingItem[] = [];
   const visitorsTotal = $('visitors-total');
   const visitsTotal = $('visits-total');
@@ -298,9 +308,9 @@ function initAdmin(): void {
     linkReset.hidden = true;
   }
 
+
   function renderLinks(links: LinkMappingItem[]): void {
     linksBody.replaceChildren();
-    linksCount.textContent = String(links.length);
     if (links.length === 0) {
       linksEmpty.hidden = false;
       linksTableWrap.hidden = true;
@@ -310,6 +320,7 @@ function initAdmin(): void {
     linksTableWrap.hidden = false;
     for (const link of links) {
       const row = document.createElement('tr');
+      if (!link.enabled) row.classList.add('a-link-row-disabled');
       const keyCell = document.createElement('td');
       const path = document.createElement('a');
       path.className = 'a-link-key';
@@ -318,6 +329,11 @@ function initAdmin(): void {
       path.rel = 'noopener noreferrer';
       path.textContent = `/go/${link.key}`;
       keyCell.append(path);
+      const stateCell = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = `a-link-status ${link.enabled ? 'is-enabled' : 'is-disabled'}`;
+      badge.textContent = link.enabled ? '启用' : '停用';
+      stateCell.append(badge);
       const urlCell = document.createElement('td');
       const url = document.createElement('div');
       url.className = 'a-link-url';
@@ -342,29 +358,46 @@ function initAdmin(): void {
       edit.dataset.linkAction = 'edit';
       edit.dataset.linkKey = link.key;
       edit.textContent = '编辑';
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'a-btn a-btn-ghost a-link-action';
+      toggle.dataset.linkAction = 'toggle';
+      toggle.dataset.linkKey = link.key;
+      toggle.textContent = link.enabled ? '停用' : '启用';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'a-btn a-btn-ghost a-link-action a-link-action-danger';
       remove.dataset.linkAction = 'delete';
       remove.dataset.linkKey = link.key;
       remove.textContent = '删除';
-      actions.append(edit, remove);
+      actions.append(edit, toggle, remove);
       actionCell.append(actions);
-      row.append(keyCell, urlCell, clicksCell, updatedCell, actionCell);
+      row.append(keyCell, stateCell, urlCell, clicksCell, updatedCell, actionCell);
       linksBody.append(row);
     }
   }
 
   async function loadLinks(): Promise<void> {
     if (!currentToken) return;
+    const requestSeq = ++linksRequestSeq;
     setMessage(linksStatus, '正在读取短链映射…');
+    const search = linksSearch.value.trim();
+    const status = linksStatusFilter.value;
+    const query = new URLSearchParams({ page: String(linksPage), pageSize: String(LINKS_PAGE_SIZE) });
+    if (search) query.set('q', search);
+    if (status && status !== 'all') query.set('status', status);
     try {
-      const response = await adminFetch('/api/v1/admin/links');
+      const response = await adminFetch(`/api/v1/admin/links?${query.toString()}`);
+      if (requestSeq !== linksRequestSeq) return;
       if (!response.ok) {
         if (response.status !== 401) setMessage(linksStatus, `读取短链映射失败（HTTP ${response.status}）`, 'error');
         return;
       }
-      const payload = (await response.json()) as { links?: unknown } | null;
+      const payload = (await response.json()) as {
+        links?: unknown;
+        pagination?: { page?: unknown; pageSize?: unknown; total?: unknown; totalPages?: unknown };
+      } | null;
+      if (requestSeq !== linksRequestSeq) return;
       if (!Array.isArray(payload?.links)) {
         setMessage(linksStatus, '读取短链映射失败：响应格式不正确', 'error');
         return;
@@ -377,16 +410,31 @@ function initAdmin(): void {
         links.push({
           key: record.key,
           url: record.url,
+          enabled: typeof record.enabled === 'boolean' ? record.enabled : true,
           clicks: typeof record.clicks === 'number' ? record.clicks : 0,
           createdAt: typeof record.createdAt === 'string' ? record.createdAt : '',
           updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : '',
         });
       }
+      const pagination = payload.pagination;
+      const total = typeof pagination?.total === 'number' ? pagination.total : links.length;
+      const totalPages = typeof pagination?.totalPages === 'number' && pagination.totalPages >= 1 ? pagination.totalPages : 1;
+      const page = typeof pagination?.page === 'number' && pagination.page >= 1 ? pagination.page : 1;
+      linksPage = page;
       linkItems = links;
+      linksCount.textContent = String(total);
       renderLinks(links);
+      linksPageEl.textContent = `第 ${linksPage} / ${totalPages} 页 · 共 ${total} 条`;
+      linksPrev.disabled = linksPage <= 1;
+      linksNext.disabled = linksPage >= totalPages;
+      if (links.length === 0) {
+        linksEmpty.textContent = search || (status && status !== 'all')
+          ? '没有符合条件的短链，试试清空搜索或切换状态。'
+          : '还没有后台映射，先在上面添加第一条短链。';
+      }
       setMessage(linksStatus, '');
     } catch {
-      setMessage(linksStatus, '读取短链映射失败：网络不可用', 'error');
+      if (requestSeq === linksRequestSeq) setMessage(linksStatus, '读取短链映射失败：网络不可用', 'error');
     }
   }
 
@@ -970,6 +1018,27 @@ function initAdmin(): void {
     linkKeyInput.focus();
   });
   linksRefresh.addEventListener('click', () => { void loadLinks(); });
+  linksSearch.addEventListener('input', () => {
+    window.clearTimeout(linksSearchTimer);
+    linksSearchTimer = window.setTimeout(() => {
+      linksPage = 1;
+      void loadLinks();
+    }, 250);
+  });
+  linksStatusFilter.addEventListener('change', () => {
+    linksPage = 1;
+    void loadLinks();
+  });
+  linksPrev.addEventListener('click', () => {
+    if (linksPage > 1) {
+      linksPage -= 1;
+      void loadLinks();
+    }
+  });
+  linksNext.addEventListener('click', () => {
+    linksPage += 1;
+    void loadLinks();
+  });
   linkForm.addEventListener('submit', (event) => {
     event.preventDefault();
     void (async () => {
@@ -1010,6 +1079,11 @@ function initAdmin(): void {
           return;
         }
         resetLinkForm();
+        if (!isEditing) {
+          linksSearch.value = '';
+          linksStatusFilter.value = 'all';
+        }
+        linksPage = 1;
         setMessage(linkStatus, `${isEditing ? '已更新' : '已新增'}短链 /go/${key}，立即生效。`, 'success');
         await loadLinks();
       } catch {
@@ -1034,6 +1108,34 @@ function initAdmin(): void {
       setMessage(linkStatus, `正在编辑 /go/${key}：修改目标后保存即可。`);
       linkUrlInput.focus();
       linkUrlInput.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (action === 'toggle') {
+      const link = linkItems.find((item) => item.key === key);
+      if (!link) return;
+      const enabled = !link.enabled;
+      void (async () => {
+        setMessage(linksStatus, enabled ? '正在启用短链…' : '正在停用短链…');
+        try {
+          const response = await adminFetch(`/api/v1/admin/links/${encodeURIComponent(key)}/status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled }),
+          });
+          if (!response.ok) {
+            if (response.status !== 401) {
+              const text = response.status === 404 ? '映射不存在或已被删除' : `HTTP ${response.status}`;
+              setMessage(linksStatus, `${enabled ? '启用' : '停用'}失败：${text}`, 'error');
+            }
+            return;
+          }
+          linksPage = 1;
+          await loadLinks();
+          setMessage(linksStatus, `${enabled ? '已启用' : '已停用'}短链 /go/${key}。`, 'success');
+        } catch {
+          setMessage(linksStatus, `${enabled ? '启用' : '停用'}失败：网络不可用`, 'error');
+        }
+      })();
       return;
     }
     if (action === 'delete') {

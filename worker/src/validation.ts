@@ -209,6 +209,41 @@ export function parseLinkMappingInput(value: unknown): LinkMappingInputResult {
   return { ok: true, key, url: checked.config[key]! };
 }
 
+export interface LinkMappingListParams {
+  search: string;
+  status: 'all' | 'enabled' | 'disabled';
+  page: number;
+  pageSize: number;
+}
+
+export type LinkMappingListResult =
+  | { ok: true; value: LinkMappingListParams }
+  | { ok: false; code: 'INVALID_QUERY' };
+
+export function parseLinkMappingListParams(params: URLSearchParams): LinkMappingListResult {
+  const search = (params.get('q') ?? '').trim();
+  if (search.length > 120) return { ok: false, code: 'INVALID_QUERY' };
+  const rawStatus = params.get('status') ?? 'all';
+  if (rawStatus !== 'all' && rawStatus !== 'enabled' && rawStatus !== 'disabled') {
+    return { ok: false, code: 'INVALID_QUERY' };
+  }
+  let page = 1;
+  const rawPage = params.get('page');
+  if (rawPage !== null) {
+    if (!/^\d+$/.test(rawPage)) return { ok: false, code: 'INVALID_QUERY' };
+    page = Number(rawPage);
+    if (!Number.isInteger(page) || page < 1 || page > 1_000_000) return { ok: false, code: 'INVALID_QUERY' };
+  }
+  let pageSize = 20;
+  const rawPageSize = params.get('pageSize');
+  if (rawPageSize !== null) {
+    if (!/^\d+$/.test(rawPageSize)) return { ok: false, code: 'INVALID_QUERY' };
+    pageSize = Number(rawPageSize);
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return { ok: false, code: 'INVALID_QUERY' };
+  }
+  return { ok: true, value: { search, status: rawStatus, page, pageSize } };
+}
+
 export interface AdminStatsInput {
   views: Array<{ slug: string; views: number }>;
   tags: Array<{ name: string; views: number }>;

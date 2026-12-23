@@ -3,6 +3,7 @@ import { ADMIN_SESSION_PREFIX, ADMIN_SESSION_TTL_SECONDS, SITE_CONFIG_KEY } from
 import {
   parseAdminLogPageParams,
   parseLinkMappingInput,
+  parseLinkMappingListParams,
   parseLoginInput,
   parseStoredSiteInfo,
   parseVisitorsPageParams,
@@ -23,6 +24,7 @@ import {
   readLinkMapping,
   readLinkMappings,
   saveLinkMapping,
+  setLinkMappingEnabled,
 } from '../services/link-mappings';
 
 export async function handleAdminLogin(
@@ -310,8 +312,19 @@ export async function handleAdminLinks(
   const session = await getAdminSession(request, env);
   if (!session) return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
   if (request.method === 'GET') {
-    const links = await readLinkMappings(env.DB);
-    return apiJson({ links, generatedAt: new Date().toISOString() }, 200, origin, originAllowed);
+    const params = parseLinkMappingListParams(url.searchParams);
+    if (!params.ok) return apiError('INVALID_QUERY', 400, origin, originAllowed);
+    const result = await readLinkMappings(env.DB, params.value);
+    return apiJson(
+      {
+        links: result.links,
+        pagination: { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages },
+        generatedAt: new Date().toISOString(),
+      },
+      200,
+      origin,
+      originAllowed,
+    );
   }
   if (request.method === 'POST') {
     const body = await readJsonObjectBody(request);
@@ -364,4 +377,44 @@ export async function handleAdminLinkDelete(
   if (!removed) return apiError('NOT_FOUND', 404, origin, originAllowed);
   await writeAdminLog(env, request, 'link_delete', `删除短链 ${key}`);
   return apiJson({ deleted: true, key }, 200, origin, originAllowed);
+}
+
+
+export async function handleAdminLinkStatus(
+  request: Request,
+  url: URL,
+  env: Env,
+  origin: string | null,
+  originAllowed: boolean,
+): Promise<Response> {
+  const session = await getAdminSession(request, env);
+  if (!session) return apiError('UNAUTHORIZED', 401, origin, originAllowed, { 'WWW-Authenticate': 'Bearer' });
+  if (request.method !== 'POST') return methodNotAllowed('POST, OPTIONS', origin, originAllowed);
+  const prefix = '/api/v1/admin/links/';
+  const suffix = '/status';
+  const path = url.pathname;
+  let key = '';
+  if (path.startsWith(prefix) && path.endsWith(suffix) && path.length > prefix.length + suffix.length) {
+    try {
+      key = decodeURIComponent(path.slice(prefix.length, -suffix.length));
+    } catch {
+      key = '';
+    }
+  }
+  if (!key || key.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) {
+    return apiError('INVALID_SLUG', 400, origin, originAllowed);
+  }
+  const body = await readJsonObjectBody(request);
+  if (!body.ok) {
+    if (body.code === 'PAYLOAD_TOO_LARGE') return apiError('PAYLOAD_TOO_LARGE', 413, origin, originAllowed);
+    return apiError('INVALID_JSON', 400, origin, originAllowed);
+  }
+  const enabled = body.value?.enabled;
+  if (typeof enabled !== 'boolean') return apiError('INVALID_STATUS', 400, origin, originAllowed);
+  const now = new Date().toISOString();
+  const updated = await setLinkMappingEnabled(env.DB, key, enabled, now);
+  if (!updated) return apiError('NOT_FOUND', 404, origin, originAllowed);
+  const link = await readLinkMapping(env.DB, key);
+  await writeAdminLog(env, request, 'link_status', `${enabled ? '启用' : '停用'}短链 ${key}`);
+  return apiJson({ link }, 200, origin, originAllowed);
 }

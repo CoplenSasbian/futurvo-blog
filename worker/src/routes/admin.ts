@@ -3,6 +3,7 @@ import { honoHandler, type AppEnv } from '../http';
 import {
   handleAdminLinkDelete,
   handleAdminLinks,
+  handleAdminLinkStatus,
   handleAdminLogin,
   handleAdminLogout,
   handleAdminLogs,
@@ -20,4 +21,5 @@ adminRoutes.all('/site', honoHandler(handleAdminSite));
 adminRoutes.all('/stats', honoHandler(handleAdminStats));
 adminRoutes.all('/visitors', honoHandler(handleAdminVisitors));
 adminRoutes.all('/links', honoHandler(handleAdminLinks));
+adminRoutes.all('/links/:key/status', honoHandler(handleAdminLinkStatus));
 adminRoutes.all('/links/:key', honoHandler(handleAdminLinkDelete));

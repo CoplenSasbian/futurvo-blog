@@ -122,8 +122,9 @@ export async function handleGo(
     return goNotFoundResponse();
   }
   if (!isValidSlug(key)) return goNotFoundResponse();
-  const storedTarget = await findLinkMappingTarget(env.DB, key);
-  const target = storedTarget ?? linksConfig?.[key];
+  const stored = await findLinkMappingTarget(env.DB, key);
+  if (stored && !stored.enabled) return goNotFoundResponse();
+  const target = stored ? stored.target : linksConfig?.[key];
   if (!target) return goNotFoundResponse();
 
   if (confirmMatch) {

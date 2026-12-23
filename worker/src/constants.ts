@@ -20,6 +20,7 @@ export const HTML_SECURITY_HEADERS = {
 export type ApiErrorCode =
   | 'INVALID_SLUG'
   | 'INVALID_URL'
+  | 'INVALID_STATUS'
   | 'INVALID_TAGS'
   | 'INVALID_QUERY'
   | 'UNAUTHORIZED'
@@ -37,6 +38,7 @@ export type ApiErrorCode =
 export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_SLUG: 'slug 格式不合法',
   INVALID_URL: 'url 格式不合法',
+  INVALID_STATUS: '状态值不合法',
   INVALID_TAGS: 'tags 格式不合法',
   INVALID_QUERY: '查询参数不合法',
   UNAUTHORIZED: '未授权：请检查管理令牌',

@@ -169,7 +169,16 @@
       .a-btn.a-link-action { min-height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
       .a-btn.a-link-action-danger { color: #b91c1c; border-color: #fecaca; }
       .a-btn.a-link-action-danger:hover { background: #fef2f2; }
-      .a-link-table { min-width: 860px; }
+      .a-link-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
+      .a-link-controls #links-search { flex: 1 1 260px; min-width: 200px; max-width: 440px; }
+      .a-link-controls #links-status-filter { min-width: 130px; }
+      .a-link-controls .a-pager { margin-left: auto; }
+      .a-link-status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.6; }
+      .a-link-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+      .a-link-status.is-enabled { background: #ecfdf5; color: #047857; }
+      .a-link-status.is-disabled { background: #f3f4f6; color: #6b7280; }
+      .a-link-row-disabled .a-link-url, .a-link-row-disabled .a-link-key { color: #9ca3af; }
+      .a-link-table { min-width: 980px; }
       /* 访客统计 */
       .a-visit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; max-width: 1080px; margin: 0 0 20px; }
       .a-visit-card { padding: 20px 22px; background: #fff; border: 1px solid var(--a-line); border-radius: 14px; box-shadow: 0 16px 40px -30px rgb(15 23 42 / 0.35); }
@@ -236,7 +245,9 @@
         .a-stats-grid { gap: 14px; }
         .a-filter-input { min-width: 0; max-width: 100%; }
         .a-filter-input[type='search'] { max-width: none; flex: 1 1 100%; }
-        .a-stat-toolbar .a-pager, .a-logs-toolbar .a-pager { margin-left: 0; width: 100%; justify-content: space-between; }
+        .a-stat-toolbar .a-pager, .a-logs-toolbar .a-pager, .a-link-controls .a-pager { margin-left: 0; width: 100%; justify-content: space-between; }
+        .a-link-controls #links-search { max-width: none; }
+        .a-link-controls #links-status-filter { flex: 1 1 140px; }
         .a-logs-toolbar { gap: 8px; }
         .a-logs-toolbar .a-status { flex: 1 1 auto; }
         .a-visit-cards { grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -388,6 +399,19 @@
               </div>
               <button class="a-btn a-btn-ghost" type="button" id="links-refresh">刷新列表</button>
             </div>
+            <div class="a-link-controls">
+              <input class="a-filter-input" id="links-search" type="search" placeholder="搜索短链名称或目标 URL…" aria-label="搜索短链" maxlength="120" autocomplete="off" />
+              <select class="a-filter-input" id="links-status-filter" aria-label="按启用状态筛选">
+                <option value="all">全部状态</option>
+                <option value="enabled">已启用</option>
+                <option value="disabled">已停用</option>
+              </select>
+              <div class="a-pager">
+                <button class="a-pager-btn" type="button" id="links-prev">上一页</button>
+                <span class="a-pager-status" id="links-page"></span>
+                <button class="a-pager-btn" type="button" id="links-next">下一页</button>
+              </div>
+            </div>
             <p class="a-status" id="links-status" role="status"></p>
             <p class="a-logs-empty" id="links-empty" hidden>还没有后台映射，先在上面添加第一条短链。</p>
             <div class="a-table-wrap" id="links-table-wrap">
@@ -395,6 +419,7 @@
                 <thead>
                   <tr>
                     <th>短链</th>
+                    <th>状态</th>
                     <th>真实目标 URL</th>
                     <th>点击</th>
                     <th>更新时间</th>
@@ -405,7 +430,7 @@
               </table>
             </div>
           </section>
-          <p class="a-note">映射保存在 D1 的 <code>link_mappings</code> 表，后台配置优先于仓库内置的 <code>worker/src/links.json</code>。修改跳转目标只更新这张表；点击统计仍按短链名称累计。</p>
+          <p class="a-note">映射保存在 D1 的 <code>link_mappings</code> 表，后台配置优先于仓库内置的 <code>worker/src/links.json</code>。修改跳转目标或启用状态只更新这张表；停用后 <code>/go/&lt;name&gt;</code> 返回链接不存在，重新启用后恢复，已有点击量不会重置。</p>
         </div>
 
         <div class="a-view" id="view-stats" data-view="stats" hidden>

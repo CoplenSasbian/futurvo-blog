@@ -16,7 +16,7 @@ let kv: KVNamespace;
 
 async function applyMigrations(): Promise<void> {
   const migrationsDir = path.join(workerDir, 'migrations');
-  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql', '0006_visitors.sql', '0007_link_mappings.sql'];
+  const files = ['0001_views.sql', '0002_link_clicks.sql', '0003_tag_views.sql', '0004_admin_logs.sql', '0005_real_views.sql', '0006_visitors.sql', '0007_link_mappings.sql', '0008_link_mapping_status.sql'];
   for (const file of files) {
     const sql = await readFile(path.join(migrationsDir, file), 'utf8');
     await db.prepare(sql.trim()).run();
@@ -843,6 +843,7 @@ describe('editable short links admin API', () => {
     expect(created.link).toMatchObject({
       key: 'download-latest',
       url: 'https://example.com/downloads/v1',
+      enabled: true,
       clicks: 0,
     });
     expect(typeof created.link.createdAt).toBe('string');
@@ -894,6 +895,109 @@ describe('editable short links admin API', () => {
     expect((await request('/api/v1/admin/links/download-latest', { method: 'DELETE', headers: auth })).status).toBe(404);
   });
 
+  it('toggles enabled status, preserves clicks, and blocks disabled redirects', async () => {
+    const auth = await adminHeaders();
+    const jsonHeaders = { ...auth, 'Content-Type': 'application/json' };
+    const create = await request('/api/v1/admin/links', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ key: 'status-test', url: 'https://example.com/status/v1' }),
+    });
+    expect(create.status).toBe(201);
+    expect((await jsonBody(create)).link.enabled).toBe(true);
+    expect((await request('/go/status-test/confirm')).status).toBe(302);
+
+    const disabled = await request('/api/v1/admin/links/status-test/status', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(disabled.status).toBe(200);
+    expect((await jsonBody(disabled)).link).toMatchObject({ enabled: false, clicks: 1 });
+    expect((await request('/go/status-test')).status).toBe(404);
+    expect((await request('/go/status-test/confirm')).status).toBe(404);
+    expect((await jsonBody(await request('/api/v1/link-clicks'))).mapping).toEqual({ 'status-test': 1 });
+
+    const updated = await request('/api/v1/admin/links', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ key: 'status-test', url: 'https://example.com/status/v2' }),
+    });
+    expect(updated.status).toBe(200);
+    expect((await jsonBody(updated)).link).toMatchObject({ enabled: false, url: 'https://example.com/status/v2', clicks: 1 });
+    expect((await request('/go/status-test')).status).toBe(404);
+
+    const enabled = await request('/api/v1/admin/links/status-test/status', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(enabled.status).toBe(200);
+    expect((await jsonBody(enabled)).link).toMatchObject({ enabled: true, clicks: 1 });
+    expect((await request('/go/status-test/confirm')).status).toBe(302);
+    expect((await jsonBody(await request('/api/v1/link-clicks'))).mapping).toEqual({ 'status-test': 2 });
+
+    for (const payload of [{}, { enabled: 'true' }, { enabled: 0 }]) {
+      const bad = await request('/api/v1/admin/links/status-test/status', { method: 'POST', headers: jsonHeaders, body: JSON.stringify(payload) });
+      expect(bad.status).toBe(400);
+      expect((await jsonBody(bad)).error.code).toBe('INVALID_STATUS');
+    }
+    expect((await request('/api/v1/admin/links/missing-key/status', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ enabled: false }) })).status).toBe(404);
+    expect((await request('/api/v1/admin/links/status-test/status', { headers: auth })).status).toBe(405);
+  });
+
+  it('filters and paginates D1 mappings by search and status', async () => {
+    const auth = await adminHeaders();
+    for (let i = 1; i <= 25; i += 1) {
+      const key = `bulk-${String(i).padStart(2, '0')}`;
+      const url = i % 5 === 0 ? `https://special.example/item/${i}` : `https://ordinary.example/item/${i}`;
+      const enabled = i % 3 === 0 ? 0 : 1;
+      await db.prepare(
+        'INSERT INTO link_mappings (short_key, target_url, enabled, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)',
+      )
+        .bind(key, url, enabled, '2026-01-01T00:00:00.000Z', `2026-01-01T00:00:${String(i).padStart(2, '0')}.000Z`)
+        .run();
+    }
+    const get = async (query: string) => request(`/api/v1/admin/links${query}`, { headers: auth });
+
+    const first = await jsonBody(await get('?page=1&pageSize=10'));
+    expect(first.links).toHaveLength(10);
+    expect(first.links[0].key).toBe('bulk-25');
+    expect(first.pagination).toEqual({ page: 1, pageSize: 10, total: 25, totalPages: 3 });
+    const defaults = await jsonBody(await get(''));
+    expect(defaults.links).toHaveLength(20);
+    expect(defaults.pagination).toEqual({ page: 1, pageSize: 20, total: 25, totalPages: 2 });
+    const third = await jsonBody(await get('?page=3&pageSize=10'));
+    expect(third.links).toHaveLength(5);
+    expect(third.pagination.page).toBe(3);
+    const clamped = await jsonBody(await get('?page=99&pageSize=10'));
+    expect(clamped.pagination).toMatchObject({ page: 3, totalPages: 3 });
+    expect(clamped.links).toHaveLength(5);
+
+    const searched = await jsonBody(await get('?q=SPECIAL.example'));
+    expect(searched.links).toHaveLength(5);
+    expect(searched.links.every((item: any) => item.url.includes('special.example'))).toBe(true);
+    expect(searched.pagination).toEqual({ page: 1, pageSize: 20, total: 5, totalPages: 1 });
+    const byKey = await jsonBody(await get('?q=bulk-0'));
+    expect(byKey.links).toHaveLength(9);
+
+    const disabled = await jsonBody(await get('?status=disabled&pageSize=10'));
+    expect(disabled.pagination).toMatchObject({ total: 8, totalPages: 1 });
+    expect(disabled.links.every((item: any) => item.enabled === false)).toBe(true);
+    const enabled = await jsonBody(await get('?status=enabled&pageSize=100'));
+    expect(enabled.pagination).toMatchObject({ total: 17, totalPages: 1 });
+    expect(enabled.links.every((item: any) => item.enabled === true)).toBe(true);
+    const combined = await jsonBody(await get('?q=special&status=enabled'));
+    expect(combined.links).toHaveLength(4);
+    expect(combined.links.every((item: any) => item.enabled === true && item.url.includes('special.example'))).toBe(true);
+
+    for (const query of ['?status=paused', '?page=0', '?page=x', '?pageSize=101', '?pageSize=0', `?q=${'a'.repeat(121)}`]) {
+      const bad = await get(query);
+      expect(bad.status).toBe(400);
+      expect((await jsonBody(bad)).error.code).toBe('INVALID_QUERY');
+    }
+  });
+
   it('lets a D1 mapping override links.json and reveals the static fallback after deletion', async () => {
     const auth = await adminHeaders();
     const save = await request('/api/v1/admin/links', {
@@ -905,6 +1009,18 @@ describe('editable short links admin API', () => {
     const overridden = await (await request('/go/example-link')).text();
     expect(overridden).toContain('https://override.example/download');
     expect(overridden).not.toContain('https://example.com/');
+    const disableOverride = await request('/api/v1/admin/links/example-link/status', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(disableOverride.status).toBe(200);
+    expect((await request('/go/example-link')).status).toBe(404);
+    expect((await request('/api/v1/admin/links/example-link/status', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true }),
+    })).status).toBe(200);
     expect((await request('/api/v1/admin/links/example-link', { method: 'DELETE', headers: auth })).status).toBe(200);
     const fallback = await (await request('/go/example-link')).text();
     expect(fallback).toContain('https://example.com/');
