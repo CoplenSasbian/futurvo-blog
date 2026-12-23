@@ -1,0 +1,37 @@
+---
+// 站外直链的新标签页确认页：由 leave.ts 读取 ?url= 并填充继续访问按钮。
+---
+
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>即将离开蜉蝣</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style is:global>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; background: #f6f7f9; color: #1f2328; }
+main { width: min(100%, 640px); padding: 28px; border-radius: 12px; background: #fff; border: 1px solid #d0d7de; box-shadow: 0 8px 24px rgb(0 0 0 / 6%); }
+h1 { margin: 0 0 12px; font-size: 1.35rem; }
+p { margin: 0 0 16px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+a { color: #0969da; }
+.button { display: inline-block; padding: 8px 16px; border-radius: 8px; background: #0969da; color: #fff; text-decoration: none; }
+@media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } main { background: #161b22; border-color: #30363d; } a { color: #58a6ff; } .button { background: #1f6feb; color: #fff; } }
+</style>
+</head>
+<body>
+<main>
+<h1>即将离开蜉蝣</h1>
+<p id="leave-message">你即将访问站外链接，是否继续？</p>
+<div class="actions">
+<a class="button" id="leave-continue" rel="noopener noreferrer" hidden>继续访问</a>
+<a href="/">返回首页</a>
+</div>
+</main>
+<script>import '../scripts/leave';</script>
+</body>
+</html>

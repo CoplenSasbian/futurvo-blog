@@ -245,6 +245,7 @@ describe('static build output', () => {
       'sitemap.xml',
       'robots.txt',
       '404.html',
+      'leave.html',
       'CNAME',
       'images/cover.svg',
       'images/inline.svg',
@@ -317,8 +318,11 @@ describe('static build output', () => {
     expect(html).toContain('data-view-count="hello-world">—</span>');
     expect(html).toContain('application/ld+json');
 
-    const externalLink = /<a[^>]*href="https:\/\/example\.com\/out"[^>]*>/.exec(html)?.[0] ?? '';
+    const externalLink = [...html.matchAll(/<a\b[^>]*>/g)]
+      .map((match) => match[0])
+      .find((tag) => tag.includes('data-external-url="https://example.com/out"')) ?? '';
     expect(externalLink).not.toBe('');
+    expect(externalLink).toContain('href="/leave.html?url=https%3A%2F%2Fexample.com%2Fout"');
     expect(externalLink).toContain('rel="noopener noreferrer"');
     expect(externalLink).toContain('target="_blank"');
     expect(externalLink).toContain('data-external-link="true"');
@@ -335,6 +339,14 @@ describe('static build output', () => {
     expect(mailLink).not.toBe('');
     expect(mailLink).not.toContain('data-external-link');
     expect(mailLink).not.toContain('target="_blank"');
+
+    const leavePage = readOutput(fixture, 'leave.html');
+    expect(leavePage).toContain('即将离开蜉蝣');
+    expect(leavePage).toContain('id="leave-message"');
+    expect(leavePage).toContain('id="leave-continue"');
+    expect(leavePage).toContain('hidden');
+    expect(leavePage).toContain('noindex');
+    expect(leavePage).not.toContain('https://example.com/out');
 
     expect(html).not.toContain('<script>window.__xss');
     expect(html).not.toMatch(/<img[^>]*onerror/i);

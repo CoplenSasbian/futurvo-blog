@@ -83,6 +83,9 @@ function rehypeAnnotateLinks() {
           if (kind === 'mapping') {
             node.properties['data-mapping-link'] = 'true';
           } else {
+            const originalHref = node.properties.href.trim();
+            node.properties.href = `/leave.html?url=${encodeURIComponent(originalHref)}`;
+            node.properties['data-external-url'] = originalHref;
             node.properties['data-external-link'] = 'true';
           }
         }
