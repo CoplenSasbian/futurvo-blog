@@ -345,6 +345,7 @@ describe('static build output', () => {
     expect(leavePage).toContain('id="leave-message"');
     expect(leavePage).toContain('id="leave-continue"');
     expect(leavePage).toContain('hidden');
+    expect(leavePage).toMatch(/\[hidden\][^}]*\{[^}]*display:\s*none\s*!important/);
     expect(leavePage).toContain('noindex');
     expect(leavePage).not.toContain('https://example.com/out');
 
