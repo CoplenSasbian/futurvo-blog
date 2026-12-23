@@ -349,6 +349,12 @@ pinned: false
 - 归档每页 `archivePageSize` 篇（默认 10），第 2 页起地址为 `/archive.html?page=2`、`/archive.html?page=3`…
 - 可用环境变量覆盖每页数量：`PUBLIC_PAGE_SIZE`、`PUBLIC_ARCHIVE_PAGE_SIZE`。
 
+### 6. 代码块
+
+- 用 Markdown 的围栏代码块（三个反引号）书写，构建时由 Shiki 生成带语言标签的高亮代码。
+- 文章页和关于页的代码块会自动在顶部显示「代码」标识和「复制」按钮（由 `site/src/scripts/code-copy.ts` 渐进增强，无 JS 时仍可正常阅读和手动选择）。
+- 点击「复制」后优先使用 Clipboard API 复制纯代码文本；不可用时回退到 `execCommand('copy')`。成功后按钮短暂显示「已复制」，约 1.8 秒后恢复。
+
 ## 外链与映射链接
 
 ### 站外链接提示
@@ -432,7 +438,7 @@ pinned: false
 npm test
 ```
 
-- 站点测试：`site/test/core.test.ts` 校验 frontmatter schema、日期与排序、manifest、图片引用解析；`site/test/build.test.ts` 用临时 fixture 执行完整 `astro build`，验证输出文件、草稿排除、manifest、链接标记、外链提示占位、原始 HTML 处理、代码高亮、非法 slug 与缺失图片构建失败等。
+- 站点测试：`site/test/core.test.ts` 校验 frontmatter schema、日期与排序、manifest、图片引用解析；`site/test/code-copy.test.ts` 校验代码块复制文本的换行归一化；`site/test/build.test.ts` 用临时 fixture 执行完整 `astro build`，验证输出文件、草稿排除、manifest、链接标记、外链提示占位、原始 HTML 处理、代码高亮、非法 slug 与缺失图片构建失败等。
 - Worker 测试：`worker/test/worker.test.ts` 使用 Miniflare + 本地 D1 应用 `worker/migrations/` 迁移，覆盖健康检查、overview/views/tags、link-clicks、`/go` 提示页与 confirm 计数、并发自增、CORS、参数/请求体校验等。
 - 测试不依赖真实网络、真实 D1 或生产 Worker。
 

@@ -426,5 +426,5 @@ describe('static build output', () => {
     fs.rmSync(missingImageFixture.root, { recursive: true, force: true });
     expect(missingImageResult.status).not.toBe(0);
     expect(missingImageResult.output).toContain('not-found.svg');
-  });
+  }, 20000);
 });

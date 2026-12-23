@@ -718,6 +718,80 @@ a:hover {
   font-weight: 400;
 }
 
+.article-content .code-block {
+  position: relative;
+  max-width: 100%;
+  margin: 0 0 1.15em;
+}
+
+.article-content .code-block::before {
+  content: "代码";
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 1;
+  color: rgb(228 228 231 / 0.52);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+
+.article-content .code-block pre {
+  margin: 0;
+  padding: 42px 16px 16px;
+}
+
+.code-copy-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 7px;
+  background: rgb(39 39 42 / 0.92);
+  color: #f4f4f5;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.code-copy-button:hover {
+  border-color: rgb(255 255 255 / 0.3);
+  background: #3f3f46;
+}
+
+.code-copy-button:active {
+  transform: translateY(1px);
+}
+
+.code-copy-button:focus-visible {
+  outline: 2px solid #a1a1aa;
+  outline-offset: 2px;
+}
+
+.code-copy-button.is-copied {
+  border-color: #22c55e;
+  background: #15803d;
+  color: #f0fdf4;
+}
+
+.code-copy-button.is-error {
+  border-color: #ef4444;
+  background: #b91c1c;
+  color: #fef2f2;
+}
+
 .article-content table {
   display: block;
   width: 100%;
@@ -1329,6 +1403,9 @@ a:hover {
   .archive-count { padding: 3px 8px; font-size: 0.7rem; }
   .page-eyebrow { font-size: 0.625rem; }
   .article-content pre { padding: 12px; font-size: 0.78rem; }
+  .article-content .code-block pre { padding: 38px 12px 12px; }
+  .article-content .code-block::before { top: 12px; left: 12px; }
+  .code-copy-button { top: 6px; right: 6px; }
   .article-content pre code { font-size: 0.78rem; }
   .article-content table { font-size: 0.8rem; }
   .article-content th, .article-content td { padding: 8px 10px; }

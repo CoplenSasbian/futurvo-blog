@@ -1,3 +1,5 @@
+import { initCodeCopyButtons } from './code-copy';
+
 export {};
 
 type HotItem = { slug: string; views: number };
@@ -233,6 +235,7 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
 function main(): void {
   if (window.__futurvoBlogScriptInitialized) return;
   window.__futurvoBlogScriptInitialized = true;
+  initCodeCopyButtons();
 
   const body = document.body;
   const apiBase = (body.dataset.apiBase ?? '').replace(/\/+$/, '');
