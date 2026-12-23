@@ -29,6 +29,9 @@
 │  └─ images/                   文章图片，构建时复制到发布根 /images/
 ├─ site/
 │  ├─ astro.config.mjs          站点、Markdown 处理、图片复制、链接标记、生成 CNAME
+│  ├─ content/
+│  │  ├─ about.md               关于页正文（独立于仓库 README，支持 Markdown）
+│  │  └─ footer.md              页脚正文（每页注入，支持 Markdown 链接）
 │  ├─ public/                   logo.svg 等静态文件
 │  ├─ src/
 │  │  ├─ config.ts              站点与 API 配置（读取环境变量）
@@ -339,7 +342,7 @@ pinned: false
 
 - 最新文章排序：`pinned: true` 在前，组内按 `date` 降序、`date` 相同时按 slug 字典序升序；其余同样按 `date` 降序、slug 升序。
 - 归档页按 Asia/Shanghai 年份分组，组内 `date` 降序、slug 升序。
-- 草稿可放在普通分支，也可在 main 上标记 `draft: true` 后后续提交改为 `false`。
+- 草稿可放在普通分支，也可在 main 上标记 `draft: true`。只有 Astro `dev` 模式会在首页、归档、标签、manifest 与详情页展示草稿，并以 DEV-only「草稿」徽标标识；生产构建和 RSS/sitemap 始终排除草稿。
 - 不实现定时发布；未来日期的非草稿文章仍会随本次构建发布，`date` 只用于展示与排序。
 - 修改 title/summary/date/tags 只需 push Markdown，不需要改其他配置。
 - 删除 Markdown 并 push 后，对应页面和 manifest/sitemap/RSS 条目会移除。
@@ -354,8 +357,18 @@ pinned: false
 ### 6. 代码块
 
 - 用 Markdown 的围栏代码块（三个反引号）书写，构建时由 Shiki 生成带语言标签的高亮代码。
-- 文章页和关于页的代码块会自动在顶部显示「代码」标识和「复制」按钮（由 `site/src/scripts/code-copy.ts` 渐进增强，无 JS 时仍可正常阅读和手动选择）。
-- 点击「复制」后优先使用 Clipboard API 复制纯代码文本；不可用时回退到 `execCommand('copy')`。成功后按钮短暂显示「已复制」，约 1.8 秒后恢复。
+- 文章页和关于页的代码块会自动在顶部显示「代码」标识和图标复制按钮（由 `site/src/scripts/code-copy.ts` 渐进增强，无 JS 时仍可正常阅读和手动选择）。
+- 复制按钮使用 SVG 图标（复制/成功/失败三种状态，保留 aria-label 与原生 title），由 `site/src/scripts/code-copy.ts` 渐进增强；点击后复制纯代码文本，1.8 秒后恢复图标状态。
+- 代码块 FOUC 保护与前文案仍保留；无 JS 时可正常阅读与手动选择。
+
+### 7. 内容源、导航与视觉交互
+
+- **关于页**：`site/content/about.md`，Markdown 直接编译进 `/about.html`；不再读取模板仓库根目录的 `README.md`，因此模板说明与站点自我介绍互不耦合。
+- **页脚**：`site/content/footer.md`，注入每个前台页面的页脚区域，支持 Markdown 链接；可放站点声明、RSS 入口与版权说明。
+- **主题切换**：右上角太阳/月亮按钮切换浅色/深色；优先读取 localStorage 的 `futurvo-theme`，未设置时跟随系统，并在 `<head>` 内同步初始化避免闪烁。
+- **返回顶部**：滚动超过 420px 在右下角出现悬浮按钮；点击平滑回顶，尊重 `prefers-reduced-motion`。
+- **标题钩子**：文章与关于页的 Markdown 各级标题由 `ui.ts` 添加稳定 slug ID、`#` 锚点链接和顶部偏移；点击标题会把 `#标题` 写入地址栏并复制完整链接，支持同页跳转与段落分享。
+- **视觉风格**：以 shadcn 的中性色 token 为基线，优化卡片阴影、边框、圆角、页头与移动端布局；所有颜色差异通过 `--background`、`--foreground`、`--card`、`--border` 等 token 适配深浅主题。
 
 ## 外链与映射链接
 

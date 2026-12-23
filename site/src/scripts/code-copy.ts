@@ -1,7 +1,10 @@
-const COPY_LABEL = '复制';
-const COPIED_LABEL = '已复制';
-const FAILED_LABEL = '复制失败';
 const RESET_DELAY_MS = 1800;
+
+const ICONS = {
+  copy: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
+  copied: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>',
+  failed: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>',
+} as const;
 
 export function codeBlockText(code: Element): string {
   return (code.textContent ?? '').replace(/\r\n?/g, '\n').replace(/\n$/, '');
@@ -54,20 +57,20 @@ export function initCodeCopyButtons(root: ParentNode = document): void {
     wrapper.className = 'code-block';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'code-copy-button';
-    button.textContent = COPY_LABEL;
+    button.className = 'code-copy-button is-icon-only';
+    button.innerHTML = ICONS.copy;
     button.title = '复制代码';
     button.setAttribute('aria-label', '复制代码');
     let resetTimer: number | undefined;
 
     const resetButton = (): void => {
-      button.textContent = COPY_LABEL;
+      button.innerHTML = ICONS.copy;
       button.title = '复制代码';
       button.setAttribute('aria-label', '复制代码');
       button.classList.remove('is-copied', 'is-error');
     };
     const showResult = (copied: boolean): void => {
-      button.textContent = copied ? COPIED_LABEL : FAILED_LABEL;
+      button.innerHTML = copied ? ICONS.copied : ICONS.failed;
       button.title = copied ? '已复制代码' : '复制失败，请手动选择代码';
       button.setAttribute('aria-label', button.title);
       button.classList.toggle('is-copied', copied);

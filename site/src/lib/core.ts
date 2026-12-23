@@ -139,6 +139,7 @@ export interface ManifestPost {
   tags: string[];
   cover: string | null;
   pinned: boolean;
+  draft: boolean;
 }
 
 export interface ManifestSiteConfig {
@@ -234,11 +235,12 @@ export function toManifestPost(post: Post): ManifestPost {
     tags: [...post.tags],
     cover: post.cover,
     pinned: post.pinned,
+    draft: post.draft,
   };
 }
 
 export function buildManifest(
-  publishedPosts: readonly Post[],
+  posts: readonly Post[],
   site: ManifestSiteConfig,
   generatedAt: string,
 ): Manifest {
@@ -248,7 +250,7 @@ export function buildManifest(
       apiBase: site.apiBase,
       hotLimit: site.hotLimit,
     },
-    posts: sortLatest(publishedPosts).map(toManifestPost),
+    posts: sortLatest(posts).map(toManifestPost),
   };
 }
 

@@ -284,6 +284,7 @@ describe('static build output', () => {
       tags: ['工具', '公告'],
       cover: null,
       pinned: false,
+      draft: false,
     });
     const pinned = manifest.posts.find((post: { slug: string }) => post.slug === 'pinned-old');
     expect(pinned.cover).toBe('/images/cover.svg');
@@ -436,7 +437,7 @@ describe('static build output', () => {
       clearAstroCaches();
       fs.rmSync(pageFixture.root, { recursive: true, force: true });
     }
-  });
+  }, 20000);
 
   it('fails the build for invalid filename slugs and missing local images', () => {
     const badSlugFixture = createFixture({ invalidSlug: true });

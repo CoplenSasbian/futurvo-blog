@@ -48,6 +48,7 @@ const { groups, totalPages, totalPosts, allTags } = Astro.props;
               <li class="archive-item">
                 <time class="archive-date" datetime={post.date}>{post.dateLabel}</time>
                 <a href={`/page/${post.slug}.html`}>{post.title}</a>
+                {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
               </li>
             ))}
           </ul>
@@ -65,4 +66,3 @@ const { groups, totalPages, totalPosts, allTags } = Astro.props;
     hidden
   ></nav>
 </div>
-

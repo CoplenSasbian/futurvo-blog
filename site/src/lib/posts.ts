@@ -1,4 +1,5 @@
 import { getCollection } from 'astro:content';
+import { isDevelopment } from './runtime';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -150,4 +151,9 @@ export async function loadAllPosts(): Promise<Post[]> {
 export async function loadPublishedPosts(): Promise<Post[]> {
   const posts = await loadAllPosts();
   return posts.filter((post) => !post.draft);
+}
+
+export async function loadVisiblePosts(): Promise<Post[]> {
+  const posts = await loadAllPosts();
+  return isDevelopment ? posts : posts.filter((post) => !post.draft);
 }

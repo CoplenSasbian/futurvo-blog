@@ -18,6 +18,7 @@ const { recentPosts } = Astro.props;
         {recentPosts.map((post) => (
           <li>
             <a href={`/page/${post.slug}.html`}>{post.title}</a>
+            {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
             <time datetime={post.date}>{post.dateLabel}</time>
           </li>
         ))}

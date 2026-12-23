@@ -1,9 +1,9 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { groupByTag } from '../lib/core';
-import { loadPublishedPosts } from '../lib/posts';
+import { loadVisiblePosts } from '../lib/posts';
 
-const posts = await loadPublishedPosts();
+const posts = await loadVisiblePosts();
 const groups = groupByTag(posts)
   .map((group) => ({ name: group.name, posts: group.posts }))
   .sort((a, b) => b.posts.length - a.posts.length || a.name.localeCompare(b.name, 'zh-CN'));
@@ -52,6 +52,7 @@ const hasMore = groups.length > topLimit;
                 {group.posts.slice(0, previewLimit).map((post) => (
                   <li>
                     <a href={`/page/${post.slug}.html`}>{post.title}</a>
+                    {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
                     <time datetime={post.date}>{post.dateLabel}</time>
                   </li>
                 ))}

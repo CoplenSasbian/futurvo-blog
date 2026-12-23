@@ -15,6 +15,7 @@ const { post } = Astro.props;
         <a href={`/page/${post.slug}.html`}>{post.title}</a>
       </h2>
       {post.pinned && <span class="badge">置顶</span>}
+      {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
     </div>
     <p class="post-card-meta">
       <time datetime={post.date}>{post.dateLabel}</time>

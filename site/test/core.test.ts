@@ -233,6 +233,7 @@ describe('manifest', () => {
           tags: ['公告'],
           cover: null,
           pinned: false,
+          draft: false,
         },
         {
           slug: 'older',
@@ -244,6 +245,7 @@ describe('manifest', () => {
           tags: [],
           cover: '/images/cover.webp',
           pinned: false,
+          draft: false,
         },
       ],
     });

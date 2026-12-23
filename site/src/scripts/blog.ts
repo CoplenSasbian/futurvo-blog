@@ -1,4 +1,5 @@
 import { initCodeCopyButtons } from './code-copy';
+import { initBackToTop, initHeadingAnchors, initThemeToggle, initUnderlineLayoutTracking } from './ui';
 
 export {};
 
@@ -22,6 +23,7 @@ interface ManifestPost {
   tags: string[];
   cover: string | null;
   pinned: boolean;
+  draft: boolean;
 }
 
 declare global {
@@ -221,6 +223,7 @@ function parseManifest(payload: unknown): Map<string, ManifestPost> | null {
       tags: item.tags.filter((tag): tag is string => typeof tag === 'string'),
       cover: typeof item.cover === 'string' ? item.cover : null,
       pinned: item.pinned,
+      draft: item.draft === true,
     });
   }
   return map;
@@ -236,6 +239,12 @@ function main(): void {
   if (window.__futurvoBlogScriptInitialized) return;
   window.__futurvoBlogScriptInitialized = true;
   initCodeCopyButtons();
+  initThemeToggle();
+  initBackToTop();
+  if (document.body.dataset.page === 'article' || document.body.dataset.page === 'about') {
+    initHeadingAnchors();
+  }
+  initUnderlineLayoutTracking();
 
   const body = document.body;
   const apiBase = (body.dataset.apiBase ?? '').replace(/\/+$/, '');
@@ -683,6 +692,12 @@ function main(): void {
       badge.textContent = '置顶';
       header.append(badge);
     }
+    if (import.meta.env.DEV && post.draft) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = '草稿';
+      header.append(badge);
+    }
 
     const meta = document.createElement('p');
     meta.className = 'post-card-meta';
@@ -839,6 +854,12 @@ function main(): void {
         link.href = postHref(post);
         link.textContent = post.title;
         item.append(time, link);
+        if (import.meta.env.DEV && post.draft) {
+          const badge = document.createElement('span');
+          badge.className = 'badge';
+          badge.textContent = '草稿';
+          item.append(badge);
+        }
         list.append(item);
       }
       section.append(list);

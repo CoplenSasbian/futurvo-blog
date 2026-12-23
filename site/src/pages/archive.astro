@@ -3,9 +3,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import ArchiveView from '../components/ArchiveView.astro';
 import { siteConfig } from '../config';
 import { getPageCount, getPageItems, groupArchive, sortByDateDesc } from '../lib/core';
-import { loadPublishedPosts } from '../lib/posts';
+import { loadVisiblePosts } from '../lib/posts';
 
-const sortedPosts = sortByDateDesc(await loadPublishedPosts());
+const sortedPosts = sortByDateDesc(await loadVisiblePosts());
 const totalPages = getPageCount(sortedPosts.length, siteConfig.archivePageSize);
 const pagePosts = getPageItems(sortedPosts, 1, siteConfig.archivePageSize);
 const groups = groupArchive(pagePosts);

@@ -2,11 +2,11 @@
 import { getEntry, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Sidebar from '../../components/Sidebar.astro';
-import { loadPublishedPosts } from '../../lib/posts';
+import { loadVisiblePosts } from '../../lib/posts';
 import { sortLatest, type Post } from '../../lib/core';
 
 export async function getStaticPaths() {
-  const posts = await loadPublishedPosts();
+  const posts = await loadVisiblePosts();
   return posts.map((post) => ({
     params: { slug: post.slug },
     props: { post },
@@ -18,7 +18,7 @@ interface Props {
 }
 
 const { post } = Astro.props;
-const allPosts = sortLatest(await loadPublishedPosts());
+const allPosts = sortLatest(await loadVisiblePosts());
 const recentPosts = allPosts.slice(0, 5);
 const postIndex = allPosts.findIndex((item) => item.slug === post.slug);
 const prevPost = postIndex > 0 ? allPosts[postIndex - 1] : null;
@@ -74,6 +74,7 @@ const jsonLd = JSON.stringify({
               <span>次阅读</span>
             </span>
             {post.pinned && <span class="badge">置顶</span>}
+            {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
           </div>
           {post.tags.length > 0 && (
             <ul class="article-tags" aria-label="标签">
@@ -107,6 +108,7 @@ const jsonLd = JSON.stringify({
               <a class="article-pager-link" href={`/page/${prevPost.slug}.html`}>
                 <span class="article-pager-label">← 上一篇</span>
                 <strong>{prevPost.title}</strong>
+                {import.meta.env.DEV && prevPost.draft && <span class="badge">草稿</span>}
               </a>
             ) : (
               <span class="article-pager-link is-empty"></span>
@@ -115,6 +117,7 @@ const jsonLd = JSON.stringify({
               <a class="article-pager-link article-pager-next" href={`/page/${nextPost.slug}.html`}>
                 <span class="article-pager-label">下一篇 →</span>
                 <strong>{nextPost.title}</strong>
+                {import.meta.env.DEV && nextPost.draft && <span class="badge">草稿</span>}
               </a>
             ) : (
               <span class="article-pager-link is-empty"></span>

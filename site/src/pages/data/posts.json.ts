@@ -1,10 +1,10 @@
 import type { APIRoute } from 'astro';
 import { siteConfig } from '../../config';
 import { buildManifest } from '../../lib/core';
-import { loadPublishedPosts } from '../../lib/posts';
+import { loadVisiblePosts } from '../../lib/posts';
 
 export const GET: APIRoute = async () => {
-  const posts = await loadPublishedPosts();
+  const posts = await loadVisiblePosts();
   const manifest = buildManifest(
     posts,
     {
