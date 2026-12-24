@@ -105,9 +105,16 @@ function readRawFrontmatterDate(filePath: unknown, slug: string): string | null 
 }
 
 export async function loadAllPosts(): Promise<Post[]> {
-  const entries = await getCollection('posts');
+  const [publishedEntries, draftEntries] = await Promise.all([
+    getCollection('posts'),
+    getCollection('drafts'),
+  ]);
+  const sources = [
+    ...publishedEntries.map((entry) => ({ entry, draft: false })),
+    ...draftEntries.map((entry) => ({ entry, draft: true })),
+  ];
   const posts: Post[] = [];
-  for (const entry of entries) {
+  for (const { entry, draft } of sources) {
     if (!isValidSlug(entry.id)) {
       throw new Error(
         `文章文件名 slug 不合法: ${entry.id}（必须匹配 ^[a-z0-9]+(?:-[a-z0-9]+)*$ 且长度 1–80）`,
@@ -119,7 +126,6 @@ export async function loadAllPosts(): Promise<Post[]> {
       summary: string;
       tags: string[];
       cover?: string;
-      draft: boolean;
       pinned: boolean;
     };
     const body = entry.body ?? '';
@@ -141,7 +147,7 @@ export async function loadAllPosts(): Promise<Post[]> {
       tags: data.tags,
       cover,
       pinned: data.pinned,
-      draft: data.draft,
+      draft,
       body,
     });
   }

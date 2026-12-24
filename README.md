@@ -25,7 +25,8 @@
 ├─ package-lock.json
 ├─ scripts/dev.mjs              一条命令启动本地 Worker + Astro dev（含代理）
 ├─ content/
-│  ├─ posts/<slug>.md           文章 Markdown（唯一内容源）
+│  ├─ posts/<slug>.md           已发布文章 Markdown
+│  ├─ drafts/<slug>.md          草稿 Markdown（仅 dev 可见，生产排除）
 │  └─ images/                   文章图片，构建时复制到发布根 /images/
 ├─ site/
 │  ├─ astro.config.mjs          站点、Markdown 处理、图片复制、链接标记、生成 CNAME
@@ -297,14 +298,16 @@ npm run worker:deploy   部署 Worker（需 Cloudflare 登录、真实 D1 和已
 
 ### 1. 新建 Markdown
 
-在 `content/posts/` 下新建一级 `.md` 文件，文件名去掉 `.md` 就是 URL slug：
+在 `content/posts/` 下新建一级 `.md` 文件，文件名去掉 `.md` 就是 URL slug。草稿放在 `content/drafts/`，文件名规则相同：
 
 ```text
 content/posts/hello-world-1.4.5.md
 → /page/hello-world-1.4.5.html
+content/drafts/my-next-post.md
+→ 仅 dev 可见的草稿
 ```
 
-slug 规则：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。禁止大写字母、中文、空格、下划线、点、斜杠；文件名不合法会导致构建失败。不支持子目录作为文章。
+slug 规则：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。禁止大写字母、中文、空格、下划线、点、斜杠；文件名不合法会导致构建失败。`posts/` 与 `drafts/` 内都不支持再建子目录作为文章。
 
 ### 2. Frontmatter
 
@@ -315,7 +318,6 @@ date: 2026-12-22T19:30:00+08:00
 summary: "显示在文章卡片、详情页头部和 meta description 的摘要。"
 tags: ["工具", "示例"]
 cover: "/images/cover.webp"
-draft: false
 pinned: false
 ---
 ```
@@ -327,7 +329,6 @@ pinned: false
 | summary | 是 | string | trim 后 1–300 字符，用于卡片与 meta description |
 | tags | 否 | string[] | 默认 `[]`；最多 8 个；每项 trim 后 1–30 字符；去重保持顺序 |
 | cover | 否 | string | 站内根路径，例如 `/images/cover.webp`；构建时文件必须存在（`content/images/` 或 `site/public/`） |
-| draft | 否 | boolean | 默认 `false`；`true` 时完全排除出页面、首页、归档、标签、manifest、RSS、sitemap |
 | pinned | 否 | boolean | 默认 `false`；只影响最新文章排序并显示“置顶” |
 
 ### 3. 图片与链接
@@ -342,7 +343,9 @@ pinned: false
 
 - 最新文章排序：`pinned: true` 在前，组内按 `date` 降序、`date` 相同时按 slug 字典序升序；其余同样按 `date` 降序、slug 升序。
 - 归档页按 Asia/Shanghai 年份分组，组内 `date` 降序、slug 升序。
-- 草稿可放在普通分支，也可在 main 上标记 `draft: true`。只有 Astro `dev` 模式会在首页、归档、标签、manifest 与详情页展示草稿，并以 DEV-only「草稿」徽标标识；生产构建和 RSS/sitemap 始终排除草稿。
+- 草稿与发布文章按目录区分：`content/posts/` 是已发布文章，`content/drafts/` 是草稿；frontmatter 不再使用 `draft` 字段。
+- 只有 Astro `dev` 模式会在首页、归档、标签、manifest 与详情页展示 `content/drafts/` 中的草稿，并以 DEV-only「草稿」徽标标识；生产构建和 RSS/sitemap 始终排除草稿。
+- 发布草稿时，把 Markdown 从 `content/drafts/` 移到 `content/posts/`，不需要修改 frontmatter。
 - 不实现定时发布；未来日期的非草稿文章仍会随本次构建发布，`date` 只用于展示与排序。
 - 修改 title/summary/date/tags 只需 push Markdown，不需要改其他配置。
 - 删除 Markdown 并 push 后，对应页面和 manifest/sitemap/RSS 条目会移除。
@@ -463,7 +466,7 @@ npm test
 - **映射链接返回 404**：检查 name 是否符合 slug 规则，并在后台「短链映射」或 D1 `link_mappings` 表确认该映射存在；如果只存在于 `worker/src/links.json`，确认当前 Worker 已部署包含它的版本。
 - **后台看不到「短链映射」或接口 404**：需要部署包含路由的新 Worker（`npm run worker:deploy`）以及对应的新后台静态页；并确认 D1 已应用 `0007_link_mappings.sql`、`0008_link_mapping_status.sql` 迁移。
 - **映射链接目标没变化**：若在后台修改，先刷新列表确认保存成功，并检查是否有另一个同名映射/旧 Worker 版本；若修改的是 `worker/src/links.json` 内置兜底，需要重新部署 Worker。静态站点无需重新构建。
-- **构建失败提示 slug 不合法**：检查 `content/posts/` 文件名是否匹配 `^[a-z0-9]+(?:-[a-z0-9]+)*$` 且不超过 80 字符。
+- **构建失败提示 slug 不合法**：检查 `content/posts/` 或 `content/drafts/` 文件名是否匹配 `^[a-z0-9]+(?:-[a-z0-9]+)*$` 且不超过 80 字符。
 - **构建失败提示日期非法**：frontmatter 的 `date` 必须带时区，例如 `2026-12-22T19:30:00+08:00`；日期值必须真实存在。
 - **构建失败提示图片或 cover 不存在**：检查文件是否在 `content/images/` 或 `site/public/`，Markdown 图片请使用 `/images/...` 根路径。
 - **本地 Worker 启动失败/D1 不可用**：先执行 `npx wrangler d1 migrations apply futurvo-blog-views-db --local`；确认 `worker/wrangler.jsonc` 的 `database_id` 已填入有效值。

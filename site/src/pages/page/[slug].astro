@@ -1,5 +1,5 @@
 ---
-import { getEntry, render } from 'astro:content';
+import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Sidebar from '../../components/Sidebar.astro';
 import { loadVisiblePosts } from '../../lib/posts';
@@ -24,7 +24,9 @@ const postIndex = allPosts.findIndex((item) => item.slug === post.slug);
 const prevPost = postIndex > 0 ? allPosts[postIndex - 1] : null;
 const nextPost = postIndex >= 0 && postIndex < allPosts.length - 1 ? allPosts[postIndex + 1] : null;
 const readingMinutes = Math.max(1, Math.ceil(post.body.replace(/\s+/g, '').length / 400));
-const entry = await getEntry('posts', post.slug);
+const collection = post.draft ? 'drafts' : 'posts';
+const collectionEntries = await getCollection(collection);
+const entry = collectionEntries.find((item) => item.id === post.slug || item.id.endsWith(`/${post.slug}`));
 if (!entry) {
   throw new Error(`找不到文章内容: ${post.slug}`);
 }

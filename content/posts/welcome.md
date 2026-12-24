@@ -4,7 +4,6 @@ date: 2026-12-23T09:00:00+08:00
 summary: "欢迎来访蜉蝣：一个安静、轻量的个人技术博客，以及它现在能带来的阅读体验。"
 tags: ["公告", "使用指南"]
 cover: "/images/welcome/cover.svg"
-draft: false
 pinned: true
 ---
 

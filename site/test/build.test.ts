@@ -21,6 +21,7 @@ const testSiteInfo = {
 interface FixturePaths {
   root: string;
   postsDir: string;
+  draftsDir: string;
   imagesDir: string;
   outDir: string;
 }
@@ -34,9 +35,11 @@ function writeFixtureFile(root: string, relativePath: string, content: string): 
 function createFixture(options: { invalidSlug?: boolean; missingImage?: boolean } = {}): FixturePaths {
   const root = fs.mkdtempSync(path.join(siteDir, '.test-tmp-'));
   const postsDir = path.join(root, 'posts');
+  const draftsDir = path.join(root, 'drafts');
   const imagesDir = path.join(root, 'images');
   const outDir = path.join(root, 'dist');
   fs.mkdirSync(postsDir, { recursive: true });
+  fs.mkdirSync(draftsDir, { recursive: true });
   fs.mkdirSync(imagesDir, { recursive: true });
 
   writeFixtureFile(root, 'images/cover.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>');
@@ -48,7 +51,7 @@ function createFixture(options: { invalidSlug?: boolean; missingImage?: boolean 
       'Bad_Name.md',
       `---\ntitle: "Bad"\ndate: 2026-12-22T19:30:00+08:00\nsummary: "Bad slug"\n---\n\nBody\n`,
     );
-    return { root, postsDir, imagesDir, outDir };
+    return { root, postsDir, draftsDir, imagesDir, outDir };
   }
 
   writeFixtureFile(
@@ -138,14 +141,13 @@ summary: "同时间 A"
   );
 
   writeFixtureFile(
-    postsDir,
+    draftsDir,
     'draft-secret.md',
     `---
 title: "Draft Secret"
 date: 2026-12-22T20:00:00+08:00
 summary: "草稿摘要"
 tags: ["草稿标签"]
-draft: true
 ---
 
 草稿正文。
@@ -171,12 +173,12 @@ summary: "图片缺失"
     fs.rmSync(path.join(postsDir, 'older-z.md'));
     fs.rmSync(path.join(postsDir, 'tie-a.md'));
     fs.rmSync(path.join(postsDir, 'tie-b.md'));
-    fs.rmSync(path.join(postsDir, 'draft-secret.md'));
+    fs.rmSync(path.join(draftsDir, 'draft-secret.md'));
   } else {
     fs.rmSync(path.join(postsDir, 'missing-image.md'));
   }
 
-  return { root, postsDir, imagesDir, outDir };
+  return { root, postsDir, draftsDir, imagesDir, outDir };
 }
 
 function clearAstroCaches(): void {
@@ -197,6 +199,7 @@ function runAstroBuild(
       ...process.env,
       ASTRO_TELEMETRY_DISABLED: '1',
       BLOG_CONTENT_DIR: fixture.postsDir,
+      BLOG_DRAFTS_DIR: fixture.draftsDir,
       BLOG_CONTENT_IMAGES_DIR: fixture.imagesDir,
       BLOG_OUT_DIR: fixture.outDir,
       BLOG_CACHE_DIR: path.join(fixture.root, '.astro-cache'),
@@ -224,7 +227,7 @@ let buildResult: { status: number | null; output: string };
 beforeAll(() => {
   fixture = createFixture();
   buildResult = runAstroBuild(fixture);
-});
+}, 30000);
 
 afterAll(() => {
   clearAstroCaches();

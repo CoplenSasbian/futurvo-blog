@@ -4,7 +4,6 @@ date: 2026-12-22T20:00:00+08:00
 summary: "从 Fork 模板到上线：一步步配置 GitHub Actions、Cloudflare D1 与 Worker、DNS 和 GitHub Pages。"
 tags: ["部署", "教程"]
 cover: "/images/deploy-guide/cover.svg"
-draft: false
 pinned: false
 ---
 

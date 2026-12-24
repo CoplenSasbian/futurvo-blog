@@ -53,7 +53,6 @@ describe('frontmatter schema', () => {
     summary: '  摘要内容  ',
     tags: [' 工具 ', '公告', '工具'],
     cover: '/images/cover.webp',
-    draft: false,
     pinned: true,
     unknownField: 'ignored',
   };
@@ -63,7 +62,6 @@ describe('frontmatter schema', () => {
     expect(parsed.title).toBe('文章标题');
     expect(parsed.summary).toBe('摘要内容');
     expect(parsed.tags).toEqual(['工具', '公告']);
-    expect(parsed.draft).toBe(false);
     expect(parsed.pinned).toBe(true);
     expect((parsed as Record<string, unknown>).unknownField).toBeUndefined();
 
@@ -73,7 +71,6 @@ describe('frontmatter schema', () => {
       summary: 'S',
     });
     expect(defaults.tags).toEqual([]);
-    expect(defaults.draft).toBe(false);
     expect(defaults.pinned).toBe(false);
     expect(defaults.cover).toBeUndefined();
   });
@@ -121,7 +118,6 @@ describe('frontmatter schema', () => {
     expect(() => postFrontmatterSchema.parse({ ...valid, tags: ['a'] })).not.toThrow();
     expect(() => postFrontmatterSchema.parse({ ...valid, cover: 'https://example.com/x.png' })).toThrow();
     expect(() => postFrontmatterSchema.parse({ ...valid, cover: '//example.com/x.png' })).toThrow();
-    expect(() => postFrontmatterSchema.parse({ ...valid, draft: 'yes' })).toThrow();
     expect(() => postFrontmatterSchema.parse({ ...valid, pinned: 1 })).toThrow();
   });
 });

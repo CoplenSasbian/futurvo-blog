@@ -109,7 +109,6 @@ export const postFrontmatterSchema = z.object({
         }),
     )
     .optional(),
-  draft: z.boolean().optional().default(false),
   pinned: z.boolean().optional().default(false),
 });
 

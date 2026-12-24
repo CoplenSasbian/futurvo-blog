@@ -4,16 +4,27 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { postFrontmatterSchema } from './lib/core';
 
-const postsBase = process.env.BLOG_CONTENT_DIR
-  ? pathToFileURL(path.resolve(process.env.BLOG_CONTENT_DIR)).href
-  : '../content/posts';
+const postsDir = process.env.BLOG_CONTENT_DIR
+  ? path.resolve(process.env.BLOG_CONTENT_DIR)
+  : path.resolve(process.cwd(), '../content/posts');
+const draftsDir = process.env.BLOG_DRAFTS_DIR
+  ? path.resolve(process.env.BLOG_DRAFTS_DIR)
+  : path.resolve(postsDir, '../drafts');
 
 const posts = defineCollection({
   loader: glob({
     pattern: '*.md',
-    base: postsBase,
+    base: pathToFileURL(postsDir).href,
   }),
   schema: postFrontmatterSchema,
 });
 
-export const collections = { posts };
+const drafts = defineCollection({
+  loader: glob({
+    pattern: '*.md',
+    base: pathToFileURL(draftsDir).href,
+  }),
+  schema: postFrontmatterSchema,
+});
+
+export const collections = { posts, drafts };
