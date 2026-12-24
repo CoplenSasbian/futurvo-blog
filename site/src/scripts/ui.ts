@@ -1,5 +1,7 @@
 const THEME_KEY = 'futurvo-theme';
 const BACK_TO_TOP_THRESHOLD = 420;
+const HEADER_SHOW_AT_TOP = 24;
+const HEADER_HIDE_THRESHOLD = 96;
 
 type Theme = 'light' | 'dark';
 
@@ -75,6 +77,52 @@ export function initBackToTop(): void {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
   });
+}
+
+export function initHeaderAutoHide(): void {
+  const header = document.querySelector<HTMLElement>('.site-header');
+  if (!header) return;
+
+  // 沉浸式阅读目前只在文章页启用，首页、列表和后台仍保持常驻导航。
+  if (document.body.dataset.page !== 'article' || !document.querySelector('.article')) return;
+
+  let lastY = window.scrollY;
+  let ticking = false;
+  let hidden = false;
+
+  const setHidden = (next: boolean): void => {
+    if (hidden === next) return;
+    hidden = next;
+    header.classList.toggle('is-header-hidden', next);
+  };
+
+  const update = (): void => {
+    ticking = false;
+    const currentY = window.scrollY;
+    const delta = currentY - lastY;
+    lastY = currentY;
+
+    if (currentY <= HEADER_SHOW_AT_TOP || header.contains(document.activeElement)) {
+      setHidden(false);
+      return;
+    }
+
+    if (delta > 0 && currentY > HEADER_HIDE_THRESHOLD) {
+      setHidden(true);
+    } else if (delta < 0) {
+      setHidden(false);
+    }
+  };
+
+  const requestUpdate = (): void => {
+    if (ticking) return;
+    ticking = true;
+    window.requestAnimationFrame(update);
+  };
+
+  window.addEventListener('scroll', requestUpdate, { passive: true });
+  window.addEventListener('resize', requestUpdate, { passive: true });
+  header.addEventListener('focusin', () => setHidden(false));
 }
 
 function headingSlug(text: string): string {

@@ -1,5 +1,5 @@
 import { initCodeCopyButtons } from './code-copy';
-import { initBackToTop, initHeadingAnchors, initThemeToggle, initUnderlineLayoutTracking } from './ui';
+import { initBackToTop, initHeaderAutoHide, initHeadingAnchors, initThemeToggle, initUnderlineLayoutTracking } from './ui';
 
 export {};
 
@@ -241,6 +241,7 @@ function main(): void {
   initCodeCopyButtons();
   initThemeToggle();
   initBackToTop();
+  initHeaderAutoHide();
   if (document.body.dataset.page === 'article' || document.body.dataset.page === 'about') {
     initHeadingAnchors();
   }
