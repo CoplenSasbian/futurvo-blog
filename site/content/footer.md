@@ -1,1 +1,1 @@
-本站内容以 Markdown 管理 · [RSS 订阅](/rss.xml) · [关于本站](/about.html)
+[RSS 订阅](/rss.xml) · [关于本站](/about.html)
