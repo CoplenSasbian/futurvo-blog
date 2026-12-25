@@ -259,6 +259,70 @@ Worker 的 `ADMIN_TOKEN` 属于敏感信息，只能通过 Worker Secret 或本�
 | `SITE_INFO_API_BASE` | 已废弃 | — | 站点信息改由 `site/content/site.json` 提供 |
 | `SITE_INFO_JSON` | 可选，测试/本机构建 | `{"title":"Test","url":"https://example.com"}` | 直接注入站点信息 JSON，优先级高于 `site/content/site.json` |
 
+## 自定义外观（站点信息、页脚、logo/icon）
+
+模板把“站点身份”和“外观素材”都放在仓库里，改完重新构建部署即可，不需要改 Worker 或 KV。
+
+### 1. 站点信息：`site/content/site.json`
+
+```json
+{
+  "title": "蜉蝣",
+  "description": "项目记录",
+  "author": "futurvo",
+  "url": "https://blog.futurvo.cc"
+}
+```
+
+- `title`：浏览器标题、页头站点名、RSS/sitemap 里的站点名。
+- `description`：默认 meta description。
+- `author`：RSS 作者等身份字段。
+- `url`：canonical、RSS、sitemap 使用的站点根地址，末尾不要带 `/`。
+- 后台管理页不再编辑站点信息；改这个 JSON 后重新构建部署。
+
+### 2. 页脚：`site/content/footer.md`
+
+页脚区域**完全只渲染这个文件的内容**，没有额外硬编码的版权行。支持 Markdown 和站内/站外链接，例如：
+
+```md
+@futurvo 原创内容持续更新 · [RSS 订阅](/rss.xml) · [关于蜉蝣](/about.html)
+```
+
+- 想加版权、备案号、社交链接，都直接写进 `footer.md`。
+- 改完重新构建部署；不需要改 `BaseLayout.astro`。
+
+### 3. Logo / icon：`site/public/logo.svg`
+
+模板只维护一个 logo 文件，以下位置都引用它：
+
+- 页头左上角站点 logo：`site/src/layouts/BaseLayout.astro` 里的 `/logo.svg`（显示尺寸 28×28）。
+- 浏览器 favicon：`BaseLayout.astro` 里的 `<link rel="icon" href="/logo.svg" type="image/svg+xml" />`。
+- 后台登录页/控制台品牌图标：`site/src/pages/admin.astro` 里的 `/logo.svg`。
+- 离开页图标：`site/src/pages/leave.astro` 里的 `/logo.svg`。
+
+**最省事的改法**：直接替换 `site/public/logo.svg`，保持文件名不变。建议使用正方形 SVG（例如 `viewBox="0 0 64 64"` 或 `128 128`），深色/浅色主题下都要能看清。
+
+**如果换成 PNG/WebP 或想用独立 favicon**：
+
+1. 把新文件放到 `site/public/`，例如 `logo.png`、`favicon.ico`。
+2. 把上面四处引用改成新文件名；如果只换 favicon，保留页头继续用 `logo.svg`，只改 `<link rel="icon">`。
+3. 页头 logo 的显示尺寸在 `site/src/styles/global.css` 的 `.site-title-logo`；后台品牌图标在 `admin.astro` 的 `.a-brand-mark`，按新图比例调整宽高即可。
+
+### 4. 其他常见外观项
+
+- **主题色/圆角/字体变量**：`site/src/styles/global.css` 顶部的 `:root` 和 `:root[data-theme="dark"]`，例如 `--background`、`--foreground`、`--accent`、`--radius`。
+- **文章封面**：`content/images/<slug>/cover.svg`（或 png/jpg），并在文章 frontmatter 的 `cover` 指向它。
+- **站点域名**：`site/public/CNAME`，同时把 `site/content/site.json` 的 `url` 改成同一个域名。
+- **首页顶部统计条**：`site/src/components/HomeView.astro` 的 `.home-hero-compact` 区块；目前只显示文章数、标签数和“浏览全部文章”按钮。
+
+改完统一执行：
+
+```bash
+npm run build
+npm run typecheck
+npm test -w site
+```
+
 ## 本地开发
 
 在项目根目录执行一条命令：
