@@ -716,11 +716,6 @@ function main(): void {
     viewCount.textContent = '—';
     views.append(viewCount);
     meta.append(time, views);
-    if (post.recommend > 0) {
-      const recommend = document.createElement('span');
-      recommend.textContent = `· 推荐 ${post.recommend}`;
-      meta.append(recommend);
-    }
 
     const summary = document.createElement('p');
     summary.className = 'post-card-summary';

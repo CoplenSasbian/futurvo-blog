@@ -331,7 +331,7 @@ recommend: 80
 | tags | 否 | string[] | 默认 `[]`；最多 8 个；每项 trim 后 1–30 字符；去重保持顺序 |
 | cover | 否 | string | 站内根路径，例如 `/images/cover.webp`；构建时文件必须存在（`content/images/` 或 `site/public/`） |
 | pinned | 否 | boolean | 默认 `false`；只影响最新文章排序并显示“置顶” |
-| recommend | 否 | number | 默认 `0`，范围 0–100；人为推荐分，用于首页/归档“推荐”排序，并在卡片显示“推荐 N” |
+| recommend | 否 | number | 默认 `0`，范围 0–100；人为推荐分，用于首页/归档“推荐”排序，不在前台展示 |
 
 ### 3. 图片与链接
 
