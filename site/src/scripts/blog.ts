@@ -26,6 +26,8 @@ interface ManifestPost {
   draft: boolean;
 }
 
+type SortMode = 'latest' | 'hot';
+
 declare global {
   interface Window {
     __futurvoBlogScriptInitialized?: boolean;
@@ -753,10 +755,12 @@ function main(): void {
     return article;
   }
 
-  function setUrlPage(pageNumber: number): void {
+  function setUrlPage(pageNumber: number, sortMode: SortMode = 'latest'): void {
     const url = new URL(window.location.href);
     if (pageNumber > 1) url.searchParams.set('page', String(pageNumber));
     else url.searchParams.delete('page');
+    if (sortMode === 'hot') url.searchParams.set('sort', 'hot');
+    else url.searchParams.delete('sort');
     window.history.replaceState(null, '', url);
   }
 
@@ -805,6 +809,20 @@ function main(): void {
       if (a.slug < b.slug) return -1;
       if (a.slug > b.slug) return 1;
       return 0;
+    });
+  }
+
+  function sortByViews(posts: ManifestPost[], views: Record<string, number> | null): ManifestPost[] {
+    return [...posts].sort((a, b) => {
+      const viewsA = views?.[a.slug] ?? 0;
+      const viewsB = views?.[b.slug] ?? 0;
+      if (viewsA !== viewsB) return viewsB - viewsA;
+      const timeA = Date.parse(a.date);
+      const timeB = Date.parse(b.date);
+      const validA = Number.isFinite(timeA) ? timeA : 0;
+      const validB = Number.isFinite(timeB) ? timeB : 0;
+      if (validA !== validB) return validB - validA;
+      return a.slug.localeCompare(b.slug);
     });
   }
 
@@ -874,11 +892,14 @@ function main(): void {
     const filterForm = document.querySelector<HTMLFormElement>('[data-post-filter]');
     const filterQ = filterForm?.querySelector<HTMLInputElement>('[data-filter-q]') ?? null;
     const filterTag = filterForm?.querySelector<HTMLSelectElement>('[data-filter-tag]') ?? null;
+    const filterSort = filterForm?.querySelector<HTMLSelectElement>('[data-sort]') ?? null;
     const filterSummary = filterForm?.querySelector<HTMLElement>('[data-filter-summary]') ?? null;
     const paginationNav = document.querySelector<HTMLElement>('[data-pagination="home"]');
     let currentPage = readRequestedPage();
     let currentViews: Record<string, number> | null = null;
-    const filterState = { q: '', tag: '' };
+    const initialSort: SortMode = new URLSearchParams(window.location.search).get('sort') === 'hot' ? 'hot' : 'latest';
+    if (filterSort) filterSort.value = initialSort;
+    const filterState = { q: '', tag: '', sort: initialSort };
 
     const applyHomeView = (): void => {
       if (!manifest) return;
@@ -895,10 +916,11 @@ function main(): void {
         );
       });
       const hasFilter = q !== '' || tag !== '';
-      const totalPages = Math.max(1, Math.ceil(filtered.length / latestLimit));
+      const ordered = filterState.sort === 'hot' ? sortByViews(filtered, currentViews) : filtered;
+      const totalPages = Math.max(1, Math.ceil(ordered.length / latestLimit));
       currentPage = Math.min(Math.max(1, currentPage), totalPages);
       renderHomeList(
-        filtered,
+        ordered,
         currentPage,
         hasFilter ? '没有符合条件的文章，试试调整筛选条件。' : '还没有文章。',
       );
@@ -914,23 +936,31 @@ function main(): void {
     filterQ?.addEventListener('input', () => {
       filterState.q = filterQ.value;
       currentPage = 1;
-      setUrlPage(1);
+      setUrlPage(1, filterState.sort);
       applyHomeView();
     });
     filterTag?.addEventListener('change', () => {
       filterState.tag = filterTag.value;
       currentPage = 1;
-      setUrlPage(1);
+      setUrlPage(1, filterState.sort);
+      applyHomeView();
+    });
+    filterSort?.addEventListener('change', () => {
+      filterState.sort = filterSort.value === 'hot' ? 'hot' : 'latest';
+      currentPage = 1;
+      setUrlPage(1, filterState.sort);
       applyHomeView();
     });
     filterForm?.addEventListener('reset', (event) => {
       event.preventDefault();
       if (filterQ) filterQ.value = '';
       if (filterTag) filterTag.value = '';
+      if (filterSort) filterSort.value = 'latest';
       filterState.q = '';
       filterState.tag = '';
+      filterState.sort = 'latest';
       currentPage = 1;
-      setUrlPage(1);
+      setUrlPage(1, 'latest');
       applyHomeView();
     });
     paginationNav?.addEventListener('click', (event) => {
@@ -943,7 +973,7 @@ function main(): void {
       if (!Number.isInteger(pageParam) || pageParam < 1) return;
       event.preventDefault();
       currentPage = pageParam;
-      setUrlPage(currentPage);
+      setUrlPage(currentPage, filterState.sort);
       applyHomeView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -967,7 +997,8 @@ function main(): void {
       return;
     }
     currentViews = overview.views;
-    applyViews(currentViews);
+    if (filterState.sort === 'hot') applyHomeView();
+    else applyViews(currentViews);
     renderHot(overview.hot, manifest, false);
     renderTags(overview.tags, manifest, false);
   }
@@ -979,15 +1010,19 @@ function main(): void {
     const filterForm = document.querySelector<HTMLFormElement>('[data-archive-filter]');
     const filterQ = filterForm?.querySelector<HTMLInputElement>('[data-filter-q]') ?? null;
     const filterTag = filterForm?.querySelector<HTMLSelectElement>('[data-filter-tag]') ?? null;
+    const filterSort = filterForm?.querySelector<HTMLSelectElement>('[data-sort]') ?? null;
     const filterSummary = filterForm?.querySelector<HTMLElement>('[data-filter-summary]') ?? null;
     const paginationNav = document.querySelector<HTMLElement>('[data-pagination="archive"]');
     const initialParams = new URLSearchParams(window.location.search);
     const initialQ = initialParams.get('q') ?? '';
     const initialTag = initialParams.get('tag') ?? '';
+    const initialSort: SortMode = initialParams.get('sort') === 'hot' ? 'hot' : 'latest';
     if (filterQ) filterQ.value = initialQ;
     if (filterTag) filterTag.value = initialTag;
+    if (filterSort) filterSort.value = initialSort;
     let currentPage = readRequestedPage();
-    const filterState = { q: initialQ, tag: initialTag };
+    let currentViews: Record<string, number> | null = null;
+    const filterState = { q: initialQ, tag: initialTag, sort: initialSort };
 
     const syncArchiveUrl = (): void => {
       const url = new URL(window.location.href);
@@ -997,6 +1032,8 @@ function main(): void {
       else url.searchParams.delete('q');
       if (filterState.tag) url.searchParams.set('tag', filterState.tag);
       else url.searchParams.delete('tag');
+      if (filterState.sort === 'hot') url.searchParams.set('sort', 'hot');
+      else url.searchParams.delete('sort');
       window.history.replaceState(null, '', url);
     };
 
@@ -1014,9 +1051,10 @@ function main(): void {
         );
       });
       const hasFilter = q !== '' || tag !== '';
-      const totalPages = Math.max(1, Math.ceil(filtered.length / archivePageSize));
+      const ordered = filterState.sort === 'hot' ? sortByViews(filtered, currentViews) : filtered;
+      const totalPages = Math.max(1, Math.ceil(ordered.length / archivePageSize));
       currentPage = Math.min(Math.max(1, currentPage), totalPages);
-      renderArchiveList(filtered, currentPage, hasFilter ? '没有符合条件的归档文章。' : '还没有文章。');
+      renderArchiveList(ordered, currentPage, hasFilter ? '没有符合条件的归档文章。' : '还没有文章。');
       if (filterSummary) {
         filterSummary.textContent = hasFilter ? `找到 ${filtered.length} 篇文章` : `共 ${posts.length} 篇文章`;
       }
@@ -1037,12 +1075,20 @@ function main(): void {
       syncArchiveUrl();
       applyArchiveView();
     });
+    filterSort?.addEventListener('change', () => {
+      filterState.sort = filterSort.value === 'hot' ? 'hot' : 'latest';
+      currentPage = 1;
+      syncArchiveUrl();
+      applyArchiveView();
+    });
     filterForm?.addEventListener('reset', (event) => {
       event.preventDefault();
       if (filterQ) filterQ.value = '';
       if (filterTag) filterTag.value = '';
+      if (filterSort) filterSort.value = 'latest';
       filterState.q = '';
       filterState.tag = '';
+      filterState.sort = 'latest';
       currentPage = 1;
       syncArchiveUrl();
       applyArchiveView();
@@ -1061,6 +1107,19 @@ function main(): void {
       applyArchiveView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
+
+    const slugs = posts.map((post) => post.slug).slice(0, 100);
+    try {
+      const query = new URLSearchParams();
+      query.set('slugs', slugs.join(','));
+      query.set('hot', '1');
+      query.set('tags', '1');
+      const state = await loadAppState(query.toString());
+      currentViews = state?.overview?.views ?? null;
+      if (currentViews && filterState.sort === 'hot') applyArchiveView();
+    } catch {
+      // 热度接口不可用时保持日期排序
+    }
   }
 
   function initTags(): void {

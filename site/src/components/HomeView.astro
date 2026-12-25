@@ -58,6 +58,15 @@ const siteInfo = await getBuildSiteInfo();
             {allTags.map((tag) => <option value={tag}>{tag}</option>)}
           </select>
         </div>
+        <div class="filter-field filter-select">
+          <span class="filter-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"></path></svg>
+          </span>
+          <select name="sort" data-sort aria-label="排序方式">
+            <option value="latest">最新</option>
+            <option value="hot">最热</option>
+          </select>
+        </div>
         <button class="filter-reset" type="reset">重置</button>
         <p class="filter-summary" data-filter-summary>共 {totalPosts} 篇文章</p>
       </form>
