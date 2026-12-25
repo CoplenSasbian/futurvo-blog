@@ -1151,14 +1151,6 @@ a:focus-visible {
   min-width: 0;
 }
 
-.hero-compact-logo {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  box-shadow: var(--shadow-float);
-}
-
 .hero-compact-stats {
   display: flex;
   align-items: baseline;
@@ -1180,7 +1172,6 @@ a:focus-visible {
 @media (max-width: 560px) {
   .home-hero.home-hero-compact { padding: 10px 12px; }
   .hero-compact-row { gap: 8px; }
-  .hero-compact-logo { width: 24px; height: 24px; border-radius: 7px; }
   .hero-compact-stats { gap: 6px; }
   .hero-compact .hero-stat strong { font-size: 0.95rem; }
   .hero-compact .hero-stat span { font-size: 0.68rem; }
