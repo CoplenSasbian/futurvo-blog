@@ -1022,6 +1022,7 @@ function main(): void {
     if (filterSort) filterSort.value = initialSort;
     let currentPage = readRequestedPage();
     let currentViews: Record<string, number> | null = null;
+    let viewsRequest: Promise<void> | null = null;
     const filterState = { q: initialQ, tag: initialTag, sort: initialSort };
 
     const syncArchiveUrl = (): void => {
@@ -1062,7 +1063,32 @@ function main(): void {
       updatePageMeta();
     };
 
+    const ensureViews = (): void => {
+      if (currentViews) {
+        if (filterState.sort === 'hot') applyArchiveView();
+        return;
+      }
+      if (viewsRequest) return;
+      viewsRequest = (async () => {
+        const slugs = posts.map((post) => post.slug).slice(0, 100);
+        try {
+          const query = new URLSearchParams();
+          query.set('slugs', slugs.join(','));
+          query.set('hot', '10');
+          query.set('tags', String(tagLimit));
+          const state = await loadAppState(query.toString());
+          currentViews = state?.overview?.views ?? null;
+          if (currentViews && filterState.sort === 'hot') applyArchiveView();
+        } catch {
+          // 热度接口不可用时保持日期排序
+        } finally {
+          viewsRequest = null;
+        }
+      })();
+    };
+
     applyArchiveView();
+    if (filterState.sort === 'hot') ensureViews();
     filterQ?.addEventListener('input', () => {
       filterState.q = filterQ.value;
       currentPage = 1;
@@ -1080,6 +1106,7 @@ function main(): void {
       currentPage = 1;
       syncArchiveUrl();
       applyArchiveView();
+      if (filterState.sort === 'hot') ensureViews();
     });
     filterForm?.addEventListener('reset', (event) => {
       event.preventDefault();
@@ -1108,18 +1135,6 @@ function main(): void {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    const slugs = posts.map((post) => post.slug).slice(0, 100);
-    try {
-      const query = new URLSearchParams();
-      query.set('slugs', slugs.join(','));
-      query.set('hot', '1');
-      query.set('tags', '1');
-      const state = await loadAppState(query.toString());
-      currentViews = state?.overview?.views ?? null;
-      if (currentViews && filterState.sort === 'hot') applyArchiveView();
-    } catch {
-      // 热度接口不可用时保持日期排序
-    }
   }
 
   function initTags(): void {
