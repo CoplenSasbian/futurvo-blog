@@ -21,27 +21,19 @@ const siteInfo = await getBuildSiteInfo();
 <div class="content-grid">
   <div class="content-main">
     {currentPage === 1 && (
-      <section class="home-hero" aria-labelledby="site-intro-heading">
-        <div class="home-hero-copy">
-          <p class="hero-kicker"><span class="hero-pulse"></span>PERSONAL TECH JOURNAL</p>
-          <h1 id="site-intro-heading" data-site-title>{siteInfo.title}</h1>
-          <p class="hero-description" data-site-description>{siteInfo.description}</p>
-          <div class="hero-meta">
-            <div class="hero-stat"><strong>{totalPosts}</strong><span>篇文章</span></div>
-            <div class="hero-stat"><strong>{totalTags}</strong><span>个标签</span></div>
-            <a class="hero-link" href="/archive.html">
-              浏览全部文章
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
-            </a>
+      <section class="home-hero home-hero-compact" aria-labelledby="site-intro-heading">
+        <h1 class="sr-only" id="site-intro-heading" data-site-title>{siteInfo.title}</h1>
+        <div class="hero-compact-row">
+          <img class="hero-compact-logo" src="/logo.svg" alt="" width="28" height="28" />
+          <div class="hero-compact-stats">
+            <span class="hero-stat"><strong>{totalPosts}</strong><span>篇文章</span></span>
+            <span class="hero-sep" aria-hidden="true">·</span>
+            <span class="hero-stat"><strong>{totalTags}</strong><span>个标签</span></span>
           </div>
-        </div>
-        <div class="home-hero-art" aria-hidden="true">
-          <span class="hero-ring hero-ring-lg"></span>
-          <span class="hero-ring hero-ring-sm"></span>
-          <span class="hero-orb hero-orb-a"></span>
-          <span class="hero-orb hero-orb-b"></span>
-          <span class="hero-orb hero-orb-c"></span>
-          <img class="hero-logo" src="/logo.svg" alt="" width="124" height="124" />
+          <a class="hero-link" href="/archive.html">
+            浏览全部文章
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </a>
         </div>
       </section>
     )}
