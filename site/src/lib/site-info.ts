@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
 export interface SiteInfo {
   title: string;
   description: string;
@@ -25,7 +28,7 @@ function normalizeSiteInfo(value: unknown): SiteInfo {
 let cached: Promise<SiteInfo> | null = null;
 
 async function loadSiteInfo(): Promise<SiteInfo> {
-  // 测试/本机构建可注入；生产构建由 pages.yml 通过 SITE_INFO_API_BASE 从 Worker 接口读取
+  // 测试可注入；正常构建直接读取 site/content/site.json
   const inline = process.env.SITE_INFO_JSON?.trim();
   if (inline) {
     try {
@@ -34,18 +37,9 @@ async function loadSiteInfo(): Promise<SiteInfo> {
       return { ...EMPTY_SITE_INFO };
     }
   }
-  const apiBase = process.env.SITE_INFO_API_BASE?.trim();
-  if (!apiBase) return { ...EMPTY_SITE_INFO };
   try {
-    const response = await fetch(`${apiBase.replace(/\/+$/, '')}/api/v1/site`, {
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) return { ...EMPTY_SITE_INFO };
-    const payload: unknown = await response.json();
-    if (typeof payload === 'object' && payload !== null && 'site' in payload) {
-      return normalizeSiteInfo((payload as { site?: unknown }).site);
-    }
-    return { ...EMPTY_SITE_INFO };
+    const raw = await fs.readFile(path.resolve(process.cwd(), 'content/site.json'), 'utf8');
+    return normalizeSiteInfo(JSON.parse(raw));
   } catch {
     return { ...EMPTY_SITE_INFO };
   }

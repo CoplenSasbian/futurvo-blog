@@ -32,7 +32,8 @@
 │  ├─ astro.config.mjs          站点、Markdown 处理、图片复制、链接标记、生成 CNAME
 │  ├─ content/
 │  │  ├─ about.md               关于页正文（独立于仓库 README，支持 Markdown）
-│  │  └─ footer.md              页脚正文（每页注入，支持 Markdown 链接）
+│  │  ├─ footer.md              页脚正文（每页注入，支持 Markdown 链接）
+│  │  └─ site.json              站点标题、描述、作者、站点地址
 │  ├─ public/                   logo.svg 等静态文件
 │  ├─ src/
 │  │  ├─ config.ts              站点与 API 配置（读取环境变量）
@@ -88,7 +89,7 @@ npm ci
 
 - 把 `site/public/CNAME` 改成你的站点域名，例如 `blog.example.com`（同时用于构建时判断站内链接）。
 - 文章里的站内链接建议使用相对路径，例如 `/archive.html`。
-- 站点标题、描述、作者、站点地址（`title` / `description` / `author` / `url`）**不写在仓库里**：它们保存在 Cloudflare KV，由 Worker 接口 `/api/v1/site` 提供，部署完成后通过 `/admin.html` 后台管理页修改（见第 4 步）。
+- 站点标题、描述、作者、站点地址（`title` / `description` / `author` / `url`）写在 `site/content/site.json`，构建时直接读取并烘焙进静态 HTML、RSS、sitemap；修改后重新构建部署即可。
 
 前端 API 请求默认就是同源相对路径（`/api/v1/...`、`/go/<key>`），不需要配置 API 域名，也不需要 CORS。
 
@@ -181,9 +182,9 @@ cd ..
 3. push 到 `main` 会自动触发仓库里的 `Deploy Pages` 工作流，把 `site/dist` 发布到 GitHub Pages；Cloudflare 会把静态页面回源到 GitHub Pages，并把同域的 `/api/*` 与 `/go/*` 交给 Worker。
 4. Cloudflare 侧建议 SSL/TLS 模式设为 **Full (strict)**。
 
-### 4. 初始化站点信息（后台管理）
+### 4. 配置站点信息（JSON 文件）
 
-部署完成并且首次 `Deploy Pages` 工作流成功后，访问 `https://blog.example.com/admin.html`，输入 `ADMIN_TOKEN` 登录。Worker 校验通过后会签发一个有效期 8 小时的会话 token（只保存在当前浏览器 `sessionStorage`），之后的后台操作都使用这个 token。登录成功后填写站点标题、描述、作者、站点地址并保存；保存后配置写入 KV，`GET /api/v1/site` 会返回它，站点页面加载时会读取并渲染这些身份信息；静态 HTML、RSS、sitemap 也会在下次构建时从 Worker 接口读取并烘焙进去。
+编辑 `site/content/site.json`，填写 `title`、`description`、`author`、`url`，提交后重新构建部署。后台管理页不再编辑站点信息，只保留热度管理、短链映射、操作日志和访客统计。
 
 登录成功/失败、退出登录以及每次修改站点信息都会写入 D1 的 `admin_logs` 审计日志，记录 IP、Cloudflare 提供的国家/地区/城市/机房/时区、User-Agent 与操作详情；后台控制台左侧的「操作日志」页面可以查看。
 
@@ -255,8 +256,8 @@ Worker 的 `ADMIN_TOKEN` 属于敏感信息，只能通过 Worker Secret 或本�
 | `PUBLIC_PAGE_SIZE` | 可选 | `10` | 首页每页文章数 |
 | `PUBLIC_ARCHIVE_PAGE_SIZE` | 可选 | `10` | 归档每页文章数 |
 | `WORKER_ORIGIN` | 可选，仅 `npm run dev` | `http://127.0.0.1:8787` | Astro dev 的 `/api`、`/go` 代理目标；默认即 `http://127.0.0.1:8787` |
-| `SITE_INFO_API_BASE` | 可选，仅构建时 | `https://blog.example.com` | 构建时从这个地址的 `/api/v1/site` 读取站点信息并烘焙进静态 HTML、RSS、sitemap；`pages.yml` 会自动用 `site/public/CNAME` 设置 |
-| `SITE_INFO_JSON` | 可选，测试/本机构建 | `{"title":"Test","url":"https://example.com"}` | 直接注入站点信息 JSON，优先级高于 `SITE_INFO_API_BASE` |
+| `SITE_INFO_API_BASE` | 已废弃 | — | 站点信息改由 `site/content/site.json` 提供 |
+| `SITE_INFO_JSON` | 可选，测试/本机构建 | `{"title":"Test","url":"https://example.com"}` | 直接注入站点信息 JSON，优先级高于 `site/content/site.json` |
 
 ## 本地开发
 
@@ -273,7 +274,7 @@ npm run dev
 
 前端页面始终使用同源相对路径，和线上完全一致，不需要设置 `PUBLIC_API_BASE`。按 Ctrl+C 会一起退出两个进程；端口可用 `WORKER_PORT`、`SITE_PORT` 覆盖。也可以分别执行 `npm run worker:dev` 和 `npm run dev:site`。
 
-本地后台管理需要一个管理令牌：在 `worker/.dev.vars`（已被 `.gitignore` 忽略）写入 `ADMIN_TOKEN=你的令牌`，然后打开 `http://localhost:4321/admin.html`，输入同一个令牌登录（登录后拿到会话 token 才能读写站点信息，并可查看操作日志）。站点信息存在本地 KV 中，未配置时页面标题等身份字段为空；也可以先在本地 KV 写入初始值（示例，值替换成你自己的）：
+本地后台管理需要一个管理令牌：在 `worker/.dev.vars`（已被 `.gitignore` 忽略）写入 `ADMIN_TOKEN=你的令牌`，然后打开 `http://localhost:4321/admin.html`，输入同一个令牌登录（登录后拿到会话 token 才能管理热度和短链，并可查看操作日志）。站点信息直接编辑 `site/content/site.json`，不再依赖本地 KV。
 
 ```bash
 npx wrangler kv key put site:config '{"title":"...","description":"...","author":"...","url":"https://blog.example.com"}' --binding SITE_KV --local
@@ -370,7 +371,7 @@ recommend: 80
 ### 7. 内容源、导航与视觉交互
 
 - **关于页**：`site/content/about.md`，Markdown 直接编译进 `/about.html`；不再读取模板仓库根目录的 `README.md`，因此模板说明与站点自我介绍互不耦合。
-- **页脚**：`site/content/footer.md`，注入每个前台页面的页脚区域，支持 Markdown 链接；可放站点声明、RSS 入口与版权说明。
+- **页脚**：`site/content/footer.md`，页脚区域完全只渲染这个文件的内容，支持 Markdown 链接；可放站点声明、RSS 入口与版权说明。
 - **主题切换**：右上角太阳/月亮按钮切换浅色/深色；优先读取 localStorage 的 `futurvo-theme`，未设置时跟随系统，并在 `<head>` 内同步初始化避免闪烁。
 - **返回顶部**：滚动超过 420px 在右下角出现悬浮按钮；点击平滑回顶，尊重 `prefers-reduced-motion`。
 - **标题钩子**：文章与关于页的 Markdown 各级标题由 `ui.ts` 添加稳定 slug ID、`#` 锚点链接和顶部偏移；点击标题会把 `#标题` 写入地址栏并复制完整链接，支持同页跳转与段落分享。

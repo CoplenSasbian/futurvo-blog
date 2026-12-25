@@ -300,8 +300,8 @@
           <div><strong>站点后台</strong><small>ADMIN CONSOLE</small></div>
         </div>
         <nav class="a-nav" aria-label="后台导航">
-          <button type="button" class="a-nav-item is-active" data-admin-view="site" aria-current="page">
-            <span class="a-nav-main"><span class="a-dot"></span>站点信息</span>
+          <button type="button" class="a-nav-item is-active" data-admin-view="stats" aria-current="page">
+            <span class="a-nav-main"><span class="a-dot"></span>热度管理</span>
           </button>
           <button type="button" class="a-nav-item" data-admin-view="stats">
             <span class="a-nav-main"><span class="a-dot"></span>热度管理</span>
@@ -325,41 +325,6 @@
         </div>
       </aside>
       <main class="a-main">
-        <div class="a-view" id="view-site" data-view="site">
-          <div class="a-top">
-            <div>
-              <p class="a-eyebrow">SETTINGS / SITE</p>
-              <h1>站点信息</h1>
-            </div>
-            <span class="a-pill">站点配置存储于 Cloudflare KV</span>
-          </div>
-          <p class="a-lead">修改站点标题、描述、作者与站点地址。保存后写入 Worker KV，站点页面会在下次加载时读取最新配置。</p>
-          <form id="site-info-form" class="a-card" novalidate>
-            <div class="a-field">
-              <label for="site-title">站点标题</label>
-              <input id="site-title" name="title" type="text" maxlength="120" required />
-            </div>
-            <div class="a-field">
-              <label for="site-description">站点描述</label>
-              <textarea id="site-description" name="description" rows="3" maxlength="300"></textarea>
-            </div>
-            <div class="a-field">
-              <label for="site-author">作者</label>
-              <input id="site-author" name="author" type="text" maxlength="60" />
-            </div>
-            <div class="a-field">
-              <label for="site-url">站点地址</label>
-              <input id="site-url" name="url" type="url" placeholder="https://your-domain.example" required />
-            </div>
-            <div class="a-actions">
-              <button class="a-btn a-btn-primary" type="submit">保存站点信息</button>
-              <button class="a-btn a-btn-ghost" type="button" id="site-reload">重新读取</button>
-            </div>
-            <p class="a-status" id="site-status" role="status"></p>
-          </form>
-          <p class="a-note">管理令牌由 Worker Secret <code>ADMIN_TOKEN</code> 配置；登录后获得有效期 8 小时的授权 token，令牌只保存在当前浏览器会话（sessionStorage）。站点信息只通过 Worker 接口读写，不进入 Git 仓库。</p>
-        </div>
-
         <div class="a-view" id="view-links" data-view="links" hidden>
           <div class="a-top">
             <div>

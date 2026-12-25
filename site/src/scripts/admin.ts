@@ -1,7 +1,6 @@
 export {};
 
-type AdminView = 'site' | 'stats' | 'links' | 'logs' | 'visitors';
-interface SiteInfo { title: string; description: string; author: string; url: string; }
+type AdminView = 'stats' | 'links' | 'logs' | 'visitors';
 interface AdminLog { id: number; action: string; ip: string; country: string; region: string; city: string; colo: string; timezone: string; userAgent: string; detail: string; createdAt: string; }
 interface StoredSession { token: string; expiresAt: string; }
 interface LinkMappingItem { key: string; url: string; enabled: boolean; clicks: number; createdAt: string; updatedAt: string; }
@@ -36,13 +35,6 @@ function initAdmin(): void {
   const loginForm = $('admin-login-form') as HTMLFormElement;
   const passwordInput = $('admin-password') as HTMLInputElement;
   const loginStatus = $('login-status');
-  const siteForm = $('site-info-form') as HTMLFormElement;
-  const titleInput = $('site-title') as HTMLInputElement;
-  const descriptionInput = $('site-description') as HTMLTextAreaElement;
-  const authorInput = $('site-author') as HTMLInputElement;
-  const urlInput = $('site-url') as HTMLInputElement;
-  const siteStatus = $('site-status');
-  const siteReload = $('site-reload') as HTMLButtonElement;
   const logoutButton = $('admin-logout') as HTMLButtonElement;
   const logsStatus = $('logs-status');
   const logsBody = $('admin-logs-body') as HTMLTableSectionElement;
@@ -91,7 +83,6 @@ function initAdmin(): void {
   const VISITORS_PAGE_SIZE = 20;
   let visitorsPage = 1;
   const navButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-admin-view]')];
-  const viewSite = $('view-site');
   const viewLogs = $('view-logs');
   const viewStats = $('view-stats');
   const statsSave = $('stats-save') as HTMLButtonElement;
@@ -123,7 +114,7 @@ function initAdmin(): void {
   let statsTagsPage = 1;
 
   let currentToken = '';
-  let currentView: AdminView = 'site';
+  let currentView: AdminView = 'stats';
 
   function setMessage(element: HTMLElement, message: string, state: 'idle' | 'error' | 'success' = 'idle'): void {
     element.textContent = message;
@@ -181,23 +172,6 @@ function initAdmin(): void {
     const response = await fetch(input, { ...init, headers, cache: 'no-store' });
     if (response.status === 401) showLogin('登录已过期，请重新登录', 'error');
     return response;
-  }
-
-  async function loadSite(): Promise<void> {
-    setMessage(siteStatus, '正在读取站点信息…');
-    try {
-      const response = await fetch('/api/v1/site', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload: unknown = await response.json();
-      const site = (payload as { site?: Partial<SiteInfo> } | null)?.site ?? {};
-      titleInput.value = typeof site.title === 'string' ? site.title : '';
-      descriptionInput.value = typeof site.description === 'string' ? site.description : '';
-      authorInput.value = typeof site.author === 'string' ? site.author : '';
-      urlInput.value = typeof site.url === 'string' ? site.url : '';
-      setMessage(siteStatus, '');
-    } catch {
-      setMessage(siteStatus, '读取失败：站点信息接口不可用', 'error');
-    }
   }
 
   function formatTime(value: string): string {
@@ -548,12 +522,11 @@ function initAdmin(): void {
       if (active) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     }
-    viewSite.hidden = view !== 'site';
     viewStats.hidden = view !== 'stats';
     viewLinks.hidden = view !== 'links';
     viewLogs.hidden = view !== 'logs';
     viewVisitors.hidden = view !== 'visitors';
-    const titles: Record<AdminView, string> = { site: '站点信息', stats: '热度管理', links: '短链映射', logs: '操作日志', visitors: '访客统计' };
+    const titles: Record<AdminView, string> = { stats: '热度管理', links: '短链映射', logs: '操作日志', visitors: '访客统计' };
     document.title = `${titles[view]} · 站点后台`;
     if (view === 'logs') void loadLogs();
     if (view === 'stats') void loadStats();
@@ -849,7 +822,6 @@ function initAdmin(): void {
     loginView.hidden = true;
     consoleView.hidden = false;
     switchView(currentView);
-    void loadSite();
     void loadLogs();
   }
 
@@ -895,50 +867,6 @@ function initAdmin(): void {
     })();
   });
 
-  siteForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    void (async () => {
-      if (!currentToken) {
-        showLogin('请先登录', 'error');
-        return;
-      }
-      setMessage(siteStatus, '正在保存…');
-      try {
-        const response = await adminFetch('/api/v1/admin/site', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: titleInput.value,
-            description: descriptionInput.value,
-            author: authorInput.value,
-            url: urlInput.value,
-          }),
-        });
-        const payload: unknown = await response.json().catch(() => null);
-        if (!response.ok) {
-          if (response.status !== 401) {
-            const message = (payload as { error?: { message?: string } } | null)?.error?.message;
-            setMessage(siteStatus, `保存失败：${message ?? `HTTP ${response.status}`}`, 'error');
-          }
-          return;
-        }
-        const saved = (payload as { site?: Partial<SiteInfo> } | null)?.site;
-        if (saved) {
-          if (typeof saved.title === 'string') titleInput.value = saved.title;
-          if (typeof saved.description === 'string') descriptionInput.value = saved.description;
-          if (typeof saved.author === 'string') authorInput.value = saved.author;
-          if (typeof saved.url === 'string') urlInput.value = saved.url;
-        }
-        clearApiCache();
-        setMessage(siteStatus, '已保存。刷新前台页面即可看到最新站点信息。', 'success');
-        void loadLogs();
-      } catch {
-        setMessage(siteStatus, '保存失败：网络或接口不可用', 'error');
-      }
-    })();
-  });
-
-  siteReload.addEventListener('click', () => { void loadSite(); });
   logsRefresh.addEventListener('click', () => { void loadLogs(); });
   logsPrev.addEventListener('click', () => {
     if (logsPage > 1) {
@@ -1009,7 +937,7 @@ function initAdmin(): void {
   for (const button of navButtons) {
     button.addEventListener('click', () => {
       const view = button.dataset.adminView;
-      switchView(view === 'links' || view === 'logs' || view === 'stats' || view === 'visitors' ? view : 'site');
+      switchView(view === 'links' || view === 'logs' || view === 'stats' || view === 'visitors' ? view : 'stats');
     });
   }
   linkReset.addEventListener('click', () => {
