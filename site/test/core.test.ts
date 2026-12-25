@@ -29,6 +29,7 @@ function makePost(overrides: Partial<Post>): Post {
     tags: [],
     cover: null,
     pinned: false,
+    recommend: 0,
     draft: false,
     body: '',
     ...overrides,
@@ -54,6 +55,7 @@ describe('frontmatter schema', () => {
     tags: [' 工具 ', '公告', '工具'],
     cover: '/images/cover.webp',
     pinned: true,
+    recommend: 80,
     unknownField: 'ignored',
   };
 
@@ -63,6 +65,7 @@ describe('frontmatter schema', () => {
     expect(parsed.summary).toBe('摘要内容');
     expect(parsed.tags).toEqual(['工具', '公告']);
     expect(parsed.pinned).toBe(true);
+    expect(parsed.recommend).toBe(80);
     expect((parsed as Record<string, unknown>).unknownField).toBeUndefined();
 
     const defaults = postFrontmatterSchema.parse({
@@ -72,6 +75,7 @@ describe('frontmatter schema', () => {
     });
     expect(defaults.tags).toEqual([]);
     expect(defaults.pinned).toBe(false);
+    expect(defaults.recommend).toBe(0);
     expect(defaults.cover).toBeUndefined();
   });
 
@@ -229,6 +233,7 @@ describe('manifest', () => {
           tags: ['公告'],
           cover: null,
           pinned: false,
+          recommend: 0,
           draft: false,
         },
         {
@@ -241,6 +246,7 @@ describe('manifest', () => {
           tags: [],
           cover: '/images/cover.webp',
           pinned: false,
+          recommend: 0,
           draft: false,
         },
       ],

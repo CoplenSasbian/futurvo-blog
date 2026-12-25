@@ -110,6 +110,7 @@ export const postFrontmatterSchema = z.object({
     )
     .optional(),
   pinned: z.boolean().optional().default(false),
+  recommend: z.number().int().min(0).max(100).optional().default(0),
 });
 
 export type PostFrontmatter = z.infer<typeof postFrontmatterSchema>;
@@ -124,6 +125,7 @@ export interface Post {
   tags: string[];
   cover: string | null;
   pinned: boolean;
+  recommend: number;
   draft: boolean;
   body: string;
 }
@@ -138,6 +140,7 @@ export interface ManifestPost {
   tags: string[];
   cover: string | null;
   pinned: boolean;
+  recommend: number;
   draft: boolean;
 }
 
@@ -234,6 +237,7 @@ export function toManifestPost(post: Post): ManifestPost {
     tags: [...post.tags],
     cover: post.cover,
     pinned: post.pinned,
+    recommend: post.recommend,
     draft: post.draft,
   };
 }

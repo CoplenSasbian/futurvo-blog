@@ -23,10 +23,11 @@ interface ManifestPost {
   tags: string[];
   cover: string | null;
   pinned: boolean;
+  recommend: number;
   draft: boolean;
 }
 
-type SortMode = 'latest' | 'hot';
+type SortMode = 'latest' | 'hot' | 'recommend';
 
 declare global {
   interface Window {
@@ -225,6 +226,7 @@ function parseManifest(payload: unknown): Map<string, ManifestPost> | null {
       tags: item.tags.filter((tag): tag is string => typeof tag === 'string'),
       cover: typeof item.cover === 'string' ? item.cover : null,
       pinned: item.pinned,
+      recommend: typeof item.recommend === 'number' && Number.isInteger(item.recommend) ? item.recommend : 0,
       draft: item.draft === true,
     });
   }
@@ -714,6 +716,11 @@ function main(): void {
     viewCount.textContent = '—';
     views.append(viewCount);
     meta.append(time, views);
+    if (post.recommend > 0) {
+      const recommend = document.createElement('span');
+      recommend.textContent = `· 推荐 ${post.recommend}`;
+      meta.append(recommend);
+    }
 
     const summary = document.createElement('p');
     summary.className = 'post-card-summary';
@@ -760,6 +767,7 @@ function main(): void {
     if (pageNumber > 1) url.searchParams.set('page', String(pageNumber));
     else url.searchParams.delete('page');
     if (sortMode === 'hot') url.searchParams.set('sort', 'hot');
+    else if (sortMode === 'recommend') url.searchParams.set('sort', 'recommend');
     else url.searchParams.delete('sort');
     window.history.replaceState(null, '', url);
   }
@@ -809,6 +817,18 @@ function main(): void {
       if (a.slug < b.slug) return -1;
       if (a.slug > b.slug) return 1;
       return 0;
+    });
+  }
+
+  function sortByRecommend(posts: ManifestPost[]): ManifestPost[] {
+    return [...posts].sort((a, b) => {
+      if (a.recommend !== b.recommend) return b.recommend - a.recommend;
+      const timeA = Date.parse(a.date);
+      const timeB = Date.parse(b.date);
+      const validA = Number.isFinite(timeA) ? timeA : 0;
+      const validB = Number.isFinite(timeB) ? timeB : 0;
+      if (validA !== validB) return validB - validA;
+      return a.slug.localeCompare(b.slug);
     });
   }
 
@@ -897,7 +917,8 @@ function main(): void {
     const paginationNav = document.querySelector<HTMLElement>('[data-pagination="home"]');
     let currentPage = readRequestedPage();
     let currentViews: Record<string, number> | null = null;
-    const initialSort: SortMode = new URLSearchParams(window.location.search).get('sort') === 'hot' ? 'hot' : 'latest';
+    const rawSort = new URLSearchParams(window.location.search).get('sort');
+    const initialSort: SortMode = rawSort === 'hot' ? 'hot' : rawSort === 'recommend' ? 'recommend' : 'latest';
     if (filterSort) filterSort.value = initialSort;
     const filterState = { q: '', tag: '', sort: initialSort };
 
@@ -916,7 +937,7 @@ function main(): void {
         );
       });
       const hasFilter = q !== '' || tag !== '';
-      const ordered = filterState.sort === 'hot' ? sortByViews(filtered, currentViews) : filtered;
+      const ordered = filterState.sort === 'hot' ? sortByViews(filtered, currentViews) : filterState.sort === 'recommend' ? sortByRecommend(filtered) : filtered;
       const totalPages = Math.max(1, Math.ceil(ordered.length / latestLimit));
       currentPage = Math.min(Math.max(1, currentPage), totalPages);
       renderHomeList(
@@ -946,7 +967,7 @@ function main(): void {
       applyHomeView();
     });
     filterSort?.addEventListener('change', () => {
-      filterState.sort = filterSort.value === 'hot' ? 'hot' : 'latest';
+      filterState.sort = filterSort.value === 'hot' ? 'hot' : filterSort.value === 'recommend' ? 'recommend' : 'latest';
       currentPage = 1;
       setUrlPage(1, filterState.sort);
       applyHomeView();
@@ -1016,7 +1037,8 @@ function main(): void {
     const initialParams = new URLSearchParams(window.location.search);
     const initialQ = initialParams.get('q') ?? '';
     const initialTag = initialParams.get('tag') ?? '';
-    const initialSort: SortMode = initialParams.get('sort') === 'hot' ? 'hot' : 'latest';
+    const rawSort = initialParams.get('sort');
+    const initialSort: SortMode = rawSort === 'hot' ? 'hot' : rawSort === 'recommend' ? 'recommend' : 'latest';
     if (filterQ) filterQ.value = initialQ;
     if (filterTag) filterTag.value = initialTag;
     if (filterSort) filterSort.value = initialSort;
@@ -1034,6 +1056,7 @@ function main(): void {
       if (filterState.tag) url.searchParams.set('tag', filterState.tag);
       else url.searchParams.delete('tag');
       if (filterState.sort === 'hot') url.searchParams.set('sort', 'hot');
+      else if (filterState.sort === 'recommend') url.searchParams.set('sort', 'recommend');
       else url.searchParams.delete('sort');
       window.history.replaceState(null, '', url);
     };
@@ -1052,7 +1075,7 @@ function main(): void {
         );
       });
       const hasFilter = q !== '' || tag !== '';
-      const ordered = filterState.sort === 'hot' ? sortByViews(filtered, currentViews) : filtered;
+      const ordered = filterState.sort === 'hot' ? sortByViews(filtered, currentViews) : filterState.sort === 'recommend' ? sortByRecommend(filtered) : filtered;
       const totalPages = Math.max(1, Math.ceil(ordered.length / archivePageSize));
       currentPage = Math.min(Math.max(1, currentPage), totalPages);
       renderArchiveList(ordered, currentPage, hasFilter ? '没有符合条件的归档文章。' : '还没有文章。');
@@ -1102,7 +1125,7 @@ function main(): void {
       applyArchiveView();
     });
     filterSort?.addEventListener('change', () => {
-      filterState.sort = filterSort.value === 'hot' ? 'hot' : 'latest';
+      filterState.sort = filterSort.value === 'hot' ? 'hot' : filterSort.value === 'recommend' ? 'recommend' : 'latest';
       currentPage = 1;
       syncArchiveUrl();
       applyArchiveView();

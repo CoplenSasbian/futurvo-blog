@@ -319,6 +319,7 @@ summary: "显示在文章卡片、详情页头部和 meta description 的摘要�
 tags: ["工具", "示例"]
 cover: "/images/cover.webp"
 pinned: false
+recommend: 80
 ---
 ```
 
@@ -330,6 +331,7 @@ pinned: false
 | tags | 否 | string[] | 默认 `[]`；最多 8 个；每项 trim 后 1–30 字符；去重保持顺序 |
 | cover | 否 | string | 站内根路径，例如 `/images/cover.webp`；构建时文件必须存在（`content/images/` 或 `site/public/`） |
 | pinned | 否 | boolean | 默认 `false`；只影响最新文章排序并显示“置顶” |
+| recommend | 否 | number | 默认 `0`，范围 0–100；人为推荐分，用于首页/归档“推荐”排序，并在卡片显示“推荐 N” |
 
 ### 3. 图片与链接
 
@@ -342,6 +344,7 @@ pinned: false
 ### 4. 置顶、草稿与发布
 
 - 最新文章排序：`pinned: true` 在前，组内按 `date` 降序、`date` 相同时按 slug 字典序升序；其余同样按 `date` 降序、slug 升序。
+- 推荐排序：按 frontmatter 的 `recommend` 分数降序，同分再按 `date` 降序、slug 升序；分数会写入 `data/posts.json` 的 `recommend` 字段。
 - 归档页按 Asia/Shanghai 年份分组，组内 `date` 降序、slug 升序。
 - 草稿与发布文章按目录区分：`content/posts/` 是已发布文章，`content/drafts/` 是草稿；frontmatter 不再使用 `draft` 字段。
 - 只有 Astro `dev` 模式会在首页、归档、标签、manifest 与详情页展示 `content/drafts/` 中的草稿，并以 DEV-only「草稿」徽标标识；生产构建和 RSS/sitemap 始终排除草稿。

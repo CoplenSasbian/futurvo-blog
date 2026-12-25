@@ -127,6 +127,7 @@ export async function loadAllPosts(): Promise<Post[]> {
       tags: string[];
       cover?: string;
       pinned: boolean;
+      recommend: number;
     };
     const body = entry.body ?? '';
     const cover = validateCover(data.cover, entry.id);
@@ -147,6 +148,7 @@ export async function loadAllPosts(): Promise<Post[]> {
       tags: data.tags,
       cover,
       pinned: data.pinned,
+      recommend: data.recommend,
       draft,
       body,
     });

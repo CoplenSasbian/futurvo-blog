@@ -287,6 +287,7 @@ describe('static build output', () => {
       tags: ['工具', '公告'],
       cover: null,
       pinned: false,
+      recommend: 0,
       draft: false,
     });
     const pinned = manifest.posts.find((post: { slug: string }) => post.slug === 'pinned-old');
