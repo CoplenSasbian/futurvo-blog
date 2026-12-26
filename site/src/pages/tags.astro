@@ -1,6 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { groupByTag } from '../lib/core';
+import { articleUrl, groupByTag } from '../lib/core';
 import { loadVisiblePosts } from '../lib/posts';
 
 const posts = await loadVisiblePosts();
@@ -51,7 +51,7 @@ const hasMore = groups.length > topLimit;
               <ul class="tag-card-posts">
                 {group.posts.slice(0, previewLimit).map((post) => (
                   <li>
-                    <a href={`/page/${post.slug}.html`}>{post.title}</a>
+                    <a href={articleUrl(post.slug)}>{post.title}</a>
                     {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
                     <time datetime={post.date}>{post.dateLabel}</time>
                   </li>

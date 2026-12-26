@@ -1,5 +1,5 @@
 ---
-import type { Post } from '../lib/core';
+import { articleUrl, type Post } from '../lib/core';
 
 interface Props {
   groups: Array<{ year: number; posts: Post[] }>;
@@ -57,7 +57,7 @@ const { groups, totalPages, totalPosts, allTags } = Astro.props;
             {group.posts.map((post) => (
               <li class="archive-item">
                 <time class="archive-date" datetime={post.date}>{post.dateLabel}</time>
-                <a href={`/page/${post.slug}.html`}>{post.title}</a>
+                <a href={articleUrl(post.slug)}>{post.title}</a>
                 {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
               </li>
             ))}

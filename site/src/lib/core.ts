@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -9,6 +10,17 @@ export function isValidSlug(value: unknown): value is string {
     value.length <= 80 &&
     SLUG_PATTERN.test(value)
   );
+}
+
+export const ARTICLE_HASH_LENGTH = 12;
+
+/** Stable public article id derived from the source filename (slug). */
+export function articleHash(slug: string): string {
+  return createHash('sha256').update(slug, 'utf8').digest('hex').slice(0, ARTICLE_HASH_LENGTH);
+}
+
+export function articleUrl(slug: string): string {
+  return `/page/${articleHash(slug)}.html`;
 }
 
 const ISO_DATE_TIME_PATTERN =
@@ -230,7 +242,7 @@ export function toManifestPost(post: Post): ManifestPost {
   return {
     slug: post.slug,
     title: post.title,
-    url: `/page/${post.slug}.html`,
+    url: articleUrl(post.slug),
     date: post.date,
     dateLabel: post.dateLabel,
     summary: post.summary,

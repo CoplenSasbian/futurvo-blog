@@ -294,14 +294,15 @@ npm run worker:deploy   部署 Worker（需 Cloudflare 登录、真实 D1 和已
 
 ### 1. 新建 Markdown
 
-在 `content/posts/` 下新建一级 `.md` 文件，文件名去掉 `.md` 就是 URL slug：
+在 `content/posts/` 下新建一级 `.md` 文件，文件名去掉 `.md` 就是内部 slug。公开的文章地址不是文件名，而是 `/page/<hash>.html`：hash 取 slug 的 SHA-256 十六进制前 12 位，文件名不变 hash 就不变：
 
 ```text
 content/posts/hello-world-1.4.5.md
-→ /page/hello-world-1.4.5.html
+→ 内部 slug: hello-world-1.4.5
+→ 公开地址: /page/803196818096.html
 ```
 
-slug 规则：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。禁止大写字母、中文、空格、下划线、点、斜杠；文件名不合法会导致构建失败。不支持子目录作为文章。
+slug 规则：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。禁止大写字母、中文、空格、下划线、点、斜杠；文件名不合法会导致构建失败。不支持子目录作为文章。文章正文里引用站内文章时，请写 `/page/<hash>.html`，不要写文件名；改文件名会同时改变 hash 和公开地址。
 
 ### 2. Frontmatter
 

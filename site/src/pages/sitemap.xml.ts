@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { sortByDateDesc } from '../lib/core';
+import { articleUrl, sortByDateDesc } from '../lib/core';
 import { loadPublishedPosts } from '../lib/posts';
 import { getBuildSiteInfo } from '../lib/site-info';
 
@@ -22,7 +22,7 @@ export const GET: APIRoute = async () => {
     { path: '/tags.html', lastmod: undefined as string | undefined },
     { path: '/about.html', lastmod: undefined as string | undefined },
     ...posts.map((post) => ({
-      path: `/page/${post.slug}.html`,
+      path: articleUrl(post.slug),
       lastmod: post.dateLabel as string | undefined,
     })),
   ];

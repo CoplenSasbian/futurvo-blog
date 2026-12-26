@@ -3,12 +3,12 @@ import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Sidebar from '../../components/Sidebar.astro';
 import { loadVisiblePosts } from '../../lib/posts';
-import { sortLatest, type Post } from '../../lib/core';
+import { articleHash, articleUrl, sortLatest, type Post } from '../../lib/core';
 
 export async function getStaticPaths() {
   const posts = await loadVisiblePosts();
   return posts.map((post) => ({
-    params: { slug: post.slug },
+    params: { slug: articleHash(post.slug) },
     props: { post },
   }));
 }
@@ -45,7 +45,7 @@ const jsonLd = JSON.stringify({
 <BaseLayout
   title={post.title}
   description={post.summary}
-  canonicalPath={`/page/${post.slug}.html`}
+  canonicalPath={articleUrl(post.slug)}
   ogType="article"
   page="article"
   slug={post.slug}
@@ -107,7 +107,7 @@ const jsonLd = JSON.stringify({
         {(prevPost || nextPost) && (
           <nav class="article-pager" aria-label="文章导航">
             {prevPost ? (
-              <a class="article-pager-link" href={`/page/${prevPost.slug}.html`}>
+              <a class="article-pager-link" href={articleUrl(prevPost.slug)}>
                 <span class="article-pager-label">← 上一篇</span>
                 <strong>{prevPost.title}</strong>
                 {import.meta.env.DEV && prevPost.draft && <span class="badge">草稿</span>}
@@ -116,7 +116,7 @@ const jsonLd = JSON.stringify({
               <span class="article-pager-link is-empty"></span>
             )}
             {nextPost ? (
-              <a class="article-pager-link article-pager-next" href={`/page/${nextPost.slug}.html`}>
+              <a class="article-pager-link article-pager-next" href={articleUrl(nextPost.slug)}>
                 <span class="article-pager-label">下一篇 →</span>
                 <strong>{nextPost.title}</strong>
                 {import.meta.env.DEV && nextPost.draft && <span class="badge">草稿</span>}

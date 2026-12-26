@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  articleHash,
+  articleUrl,
   buildManifest,
   extractMarkdownImageUrls,
   formatDateLabel,
@@ -226,7 +228,7 @@ describe('manifest', () => {
         {
           slug: 'hello-world',
           title: '示例文章',
-          url: '/page/hello-world.html',
+          url: articleUrl('hello-world'),
           date: '2026-12-22T19:30:00+08:00',
           dateLabel: '2026-12-22',
           summary: '文章摘要',
@@ -239,7 +241,7 @@ describe('manifest', () => {
         {
           slug: 'older',
           title: '标题',
-          url: '/page/older.html',
+          url: articleUrl('older'),
           date: '2026-01-01T00:00:00Z',
           dateLabel: '2026-01-01',
           summary: '摘要',
@@ -251,6 +253,15 @@ describe('manifest', () => {
         },
       ],
     });
+  });
+});
+
+describe('articleHash', () => {
+  it('is stable for the same filename and changes when the filename changes', () => {
+    expect(articleHash('hello-world')).toBe(articleHash('hello-world'));
+    expect(articleHash('hello-world')).not.toBe(articleHash('older'));
+    expect(articleHash('hello-world')).toMatch(/^[0-9a-f]{12}$/);
+    expect(articleUrl('hello-world')).toBe(`/page/${articleHash('hello-world')}.html`);
   });
 });
 

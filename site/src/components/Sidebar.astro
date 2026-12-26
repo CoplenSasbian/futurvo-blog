@@ -1,5 +1,5 @@
 ---
-import type { Post } from '../lib/core';
+import { articleUrl, type Post } from '../lib/core';
 import HotPosts from './HotPosts.astro';
 import HotTags from './HotTags.astro';
 
@@ -17,7 +17,7 @@ const { recentPosts } = Astro.props;
       <ol class="sidebar-post-list">
         {recentPosts.map((post) => (
           <li>
-            <a href={`/page/${post.slug}.html`}>{post.title}</a>
+            <a href={articleUrl(post.slug)}>{post.title}</a>
             {import.meta.env.DEV && post.draft && <span class="badge">草稿</span>}
             <time datetime={post.date}>{post.dateLabel}</time>
           </li>

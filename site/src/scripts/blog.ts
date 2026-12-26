@@ -509,7 +509,7 @@ function main(): void {
 
       const link = document.createElement('a');
       link.className = 'hot-link';
-      link.href = metadata.url || `/page/${metadata.slug}.html`;
+      link.href = metadata.url;
       link.textContent = metadata.title;
 
       const meta = document.createElement('span');
@@ -669,7 +669,7 @@ function main(): void {
   }
 
   function postHref(post: ManifestPost): string {
-    return post.url.startsWith('/page/') ? post.url : `/page/${post.slug}.html`;
+    return post.url;
   }
 
   function createPostCard(post: ManifestPost): HTMLElement {

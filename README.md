@@ -363,16 +363,17 @@ npm run worker:deploy   部署 Worker（需 Cloudflare 登录、真实 D1 和已
 
 ### 1. 新建 Markdown
 
-在 `content/posts/` 下新建一级 `.md` 文件，文件名去掉 `.md` 就是 URL slug。草稿放在 `content/drafts/`，文件名规则相同：
+在 `content/posts/` 下新建一级 `.md` 文件，文件名去掉 `.md` 就是内部 slug。公开的文章地址不是文件名，而是 `/page/<hash>.html`：hash 取 slug 的 SHA-256 十六进制前 12 位，文件名不变 hash 就不变。草稿放在 `content/drafts/`，文件名规则相同：
 
 ```text
 content/posts/hello-world-1.4.5.md
-→ /page/hello-world-1.4.5.html
+→ 内部 slug: hello-world-1.4.5
+→ 公开地址: /page/803196818096.html
 content/drafts/my-next-post.md
 → 仅 dev 可见的草稿
 ```
 
-slug 规则：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。禁止大写字母、中文、空格、下划线、点、斜杠；文件名不合法会导致构建失败。`posts/` 与 `drafts/` 内都不支持再建子目录作为文章。
+slug 规则：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，长度 1–80。禁止大写字母、中文、空格、下划线、点、斜杠；文件名不合法会导致构建失败。`posts/` 与 `drafts/` 内都不支持再建子目录作为文章。文章正文里引用站内文章时，请写 `/page/<hash>.html`，不要写文件名；改文件名会同时改变 hash 和公开地址。
 
 ### 2. Frontmatter
 
@@ -428,9 +429,10 @@ recommend: 80
 ### 6. 代码块
 
 - 用 Markdown 的围栏代码块（三个反引号）书写，构建时由 Shiki 生成带语言标签的高亮代码。
-- 文章页和关于页的代码块会自动在顶部显示「代码」标识和图标复制按钮（由 `site/src/scripts/code-copy.ts` 渐进增强，无 JS 时仍可正常阅读和手动选择）。
-- 复制按钮使用 SVG 图标（复制/成功/失败三种状态，保留 aria-label 与原生 title），由 `site/src/scripts/code-copy.ts` 渐进增强；点击后复制纯代码文本，1.8 秒后恢复图标状态。
-- 代码块 FOUC 保护与前文案仍保留；无 JS 时可正常阅读与手动选择。
+- 文章页和关于页的代码块会自动加一条顶部工具栏：左侧显示代码类型（如 `Rust`、`C++`、`TOML`、`CMake`、`Bash`，来自 Shiki 的 `data-language`）和行数，右侧是图标复制按钮；超过 3 行的代码块还会带折叠/展开按钮（由 `site/src/scripts/code-copy.ts` 渐进增强，无 JS 时仍可正常阅读和手动选择）。
+- 超过 3 行的代码块显示「展开全部」/「收起」按钮，并默认折叠；不超过 3 行的不显示按钮，保持展开。折叠后统一显示前 3 行加第 4 行的上半行（约 3.5 行），底部覆盖一条延伸到两侧的渐变蒙版：颜色与代码块底色相同，只是透明度从透明过渡到底色。默认蒙版较淡、不显示文字；鼠标悬停时蒙版加深，并显示「展开」文字和向下箭头，点击蒙版或工具栏按钮都能展开。
+- 复制按钮使用 SVG 图标（复制/成功/失败三种状态，保留 aria-label 与原生 title）；点击后复制纯代码文本（折叠状态下也复制完整代码），1.8 秒后恢复图标状态。
+- 折叠按钮保留 `aria-expanded`、`aria-controls` 和 `aria-label`；无 JS 时所有代码块完整显示，可正常阅读与手动选择。
 
 ### 7. 内容源、导航与视觉交互
 

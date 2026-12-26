@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { articleHash, articleUrl } from '../src/lib/core';
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const astroBin = path.resolve(siteDir, '../node_modules/astro/bin/astro.mjs');
@@ -239,8 +240,8 @@ describe('static build output', () => {
     expect(buildResult.status, buildResult.output).toBe(0);
     for (const file of [
       'index.html',
-      'page/hello-world.html',
-      'page/pinned-old.html',
+      `page/${articleHash('hello-world')}.html`,
+      `page/${articleHash('pinned-old')}.html`,
       'archive.html',
       'tags.html',
       'data/posts.json',
@@ -280,7 +281,7 @@ describe('static build output', () => {
     expect(hello).toEqual({
       slug: 'hello-world',
       title: 'Hello World',
-      url: '/page/hello-world.html',
+      url: articleUrl('hello-world'),
       date: '2026-12-22T19:30:00+08:00',
       dateLabel: '2026-12-22',
       summary: '示例摘要',
@@ -315,11 +316,13 @@ describe('static build output', () => {
   });
 
   it('renders article metadata, reading placeholder, and sanitized markdown', () => {
-    const html = readOutput(fixture, 'page/hello-world.html');
+    const html = readOutput(fixture, `page/${articleHash('hello-world')}.html`);
+    expect(outputExists(fixture, 'page/hello-world.html')).toBe(false);
+    expect(outputExists(fixture, `page/${articleHash('hello-world')}.html`)).toBe(true);
     expect(html).toContain('<title>Hello World | Test Title</title>');
     expect(html).toContain('<meta name="description" content="示例摘要"');
-    expect(html).toContain(`<link rel="canonical" href="${siteUrl}/page/hello-world.html"`);
-    expect(html).toContain(`<meta property="og:url" content="${siteUrl}/page/hello-world.html"`);
+    expect(html).toContain(`<link rel="canonical" href="${siteUrl}${articleUrl('hello-world')}"`);
+    expect(html).toContain(`<meta property="og:url" content="${siteUrl}${articleUrl('hello-world')}"`);
     expect(html).toContain('data-view-count="hello-world">—</span>');
     expect(html).toContain('application/ld+json');
 
@@ -369,7 +372,7 @@ describe('static build output', () => {
     expect(html).not.toContain('cdn.jsdelivr.net');
     expect(html).toContain('src="/images/inline.svg"');
 
-    const pinnedHtml = readOutput(fixture, 'page/pinned-old.html');
+    const pinnedHtml = readOutput(fixture, `page/${articleHash('pinned-old')}.html`);
     expect(pinnedHtml).toContain('src="/images/cover.svg"');
   });
 
@@ -377,7 +380,7 @@ describe('static build output', () => {
     const archive = readOutput(fixture, 'archive.html');
     expect(archive).toContain('2026 年');
     expect(archive).toContain('2025 年');
-    expect(archive).toContain('/page/hello-world.html');
+    expect(archive).toContain(articleUrl('hello-world'));
     expect(archive).not.toContain('Draft Secret');
 
     const tags = readOutput(fixture, 'tags.html');
@@ -387,11 +390,11 @@ describe('static build output', () => {
 
     const rss = readOutput(fixture, 'rss.xml');
     expect(rss).toContain('<language>zh-cn</language>');
-    expect(rss).toContain(`${siteUrl}/page/hello-world.html`);
+    expect(rss).toContain(`${siteUrl}${articleUrl('hello-world')}`);
     expect(rss).not.toContain('draft-secret');
 
     const sitemap = readOutput(fixture, 'sitemap.xml');
-    for (const pathname of ['/', '/archive.html', '/tags.html', '/page/hello-world.html']) {
+    for (const pathname of ['/', '/archive.html', '/tags.html', articleUrl('hello-world')]) {
       expect(sitemap).toContain(`${siteUrl}${pathname === '/' ? '/' : pathname}`);
     }
     expect(sitemap).not.toContain('draft-secret');
@@ -425,9 +428,9 @@ describe('static build output', () => {
       const archive = readOutput(pageFixture, 'archive.html');
       expect(archive).toContain('data-archive-list');
       expect(archive).toContain('data-pagination="archive"');
-      expect(archive).toContain('/page/hello-world.html');
-      expect(archive).toContain('/page/older-z.html');
-      expect(archive).not.toContain('/page/tie-a.html');
+      expect(archive).toContain(articleUrl('hello-world'));
+      expect(archive).toContain(articleUrl('older-z'));
+      expect(archive).not.toContain(articleUrl('tie-a'));
 
       const manifest = JSON.parse(readOutput(pageFixture, 'data/posts.json'));
       expect(manifest.posts).toHaveLength(5);

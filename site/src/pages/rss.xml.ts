@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { sortLatest } from '../lib/core';
+import { articleUrl, sortLatest } from '../lib/core';
 import { loadPublishedPosts } from '../lib/posts';
 import { getBuildSiteInfo } from '../lib/site-info';
 
@@ -18,7 +18,7 @@ export const GET: APIRoute = async () => {
   const posts = sortLatest(await loadPublishedPosts());
   const items = posts
     .map((post) => {
-      const url = new URL(`/page/${post.slug}.html`, baseUrl).href;
+      const url = new URL(articleUrl(post.slug), baseUrl).href;
       const categories = post.tags
         .map((tag) => `      <category>${escapeXml(tag)}</category>`)
         .join('\n');
